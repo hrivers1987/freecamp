@@ -14,7 +14,7 @@ const MAX_SPAN_DEG = 16;
 const USER_AGENT = 'Freecamp/1.0 (open-data public-land campsite finder)';
 const OVERPASS_ENDPOINTS = (
   process.env.FREECAMP_OVERPASS_ENDPOINTS ||
-  'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter'
+  'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter,https://overpass.kumi.systems/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter'
 )
   .split(',')
   .map((endpoint) => endpoint.trim())
@@ -29,6 +29,7 @@ const USFS_DATASET_URL = 'https://data.fs.usda.gov/geodata/edw/datasets.php?xmlK
 const BLM_DATASET_URL =
   'https://gbp-blm-egis.hub.arcgis.com/datasets/blm-natl-recreation-site-points/about';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+const PHOTON_URL = 'https://photon.komoot.io/api/';
 
 /* ------------------------------------------------------------------ */
 /* Small utilities                                                     */
@@ -902,14 +903,8 @@ function runNominatim(task) {
   return run;
 }
 
-async function geocode(rawQuery) {
-  const query = geocodeQuery(rawQuery);
-  if (query.length < 2) return [];
-  const cacheKey = `geo:${query.toLowerCase()}`;
-  const cached = getCached(cacheKey);
-  if (cached) return cached;
-
-  const results = await runNominatim(async () => {
+async function nominatimGeocode(query) {
+  return runNominatim(async () => {
     const wait = Math.max(0, 1100 - (Date.now() - lastNominatimAt));
     if (wait > 0) await sleep(wait);
     lastNominatimAt = Date.now();
@@ -945,6 +940,65 @@ async function geocode(rawQuery) {
       };
     });
   });
+}
+
+// Backup place search for hosts that OpenStreetMap's Nominatim refuses to answer.
+async function photonGeocode(query) {
+  const target = new URL(PHOTON_URL);
+  target.searchParams.set('q', query);
+  target.searchParams.set('limit', '12');
+  target.searchParams.set('lang', 'en');
+  const data = await fetchJson(
+    target,
+    { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT } },
+    20000,
+  );
+  const features = Array.isArray(data?.features) ? data.features : [];
+  return features
+    .filter((feature) => String(feature?.properties?.countrycode || '').toUpperCase() === 'US')
+    .filter((feature) => Array.isArray(feature?.geometry?.coordinates))
+    .slice(0, 6)
+    .map((feature) => {
+      const p = feature.properties || {};
+      const [lon, lat] = feature.geometry.coordinates.map(Number);
+      const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+      const parts = uniq([p.name, street, p.city, p.state, p.postcode, p.country].map((v) => cleanSpaces(v)));
+      const displayName = parts.join(', ') || query;
+      const extent = Array.isArray(p.extent) ? p.extent.map(Number) : null;
+      const bbox = extent && extent.length === 4 && extent.every(Number.isFinite)
+        ? [extent[0], extent[3], extent[2], extent[1]]
+        : null;
+      return {
+        id: `photon-${p.osm_type || 'x'}${p.osm_id ?? `${lat},${lon}`}`,
+        name: cleanSpaces(p.name || p.city || displayName.split(',')[0] || query),
+        displayName,
+        lat,
+        lon,
+        type: String(p.type || p.osm_value || ''),
+        addresstype: String(p.type || ''),
+        category: String(p.osm_key || ''),
+        bbox,
+      };
+    })
+    .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
+}
+
+async function geocode(rawQuery) {
+  const query = geocodeQuery(rawQuery);
+  if (query.length < 2) return [];
+  const cacheKey = `geo:${query.toLowerCase()}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  let results = null;
+  try {
+    results = await nominatimGeocode(query);
+  } catch (error) {
+    console.warn('[freecamp] Nominatim failed:', error?.message || error);
+  }
+  if (!results) {
+    results = await photonGeocode(query);
+  }
 
   setCached(cacheKey, results, 24 * 60 * 60 * 1000);
   return results;
