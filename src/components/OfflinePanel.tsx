@@ -101,7 +101,8 @@ export function OfflinePanel({ bbox, zoom, layer, sites, areaLabel, online, onCl
 
   async function removePack(pack: OfflinePack) {
     if (busy) return;
-    await deletePackTiles(pack);
+    const keepUrls = new Set(packs.filter((item) => item.id !== pack.id).flatMap((item) => item.tileUrls));
+    await deletePackTiles(pack, keepUrls);
     const next = packs.filter((item) => item.id !== pack.id);
     setPacks(next);
     savePacks(next);
@@ -147,7 +148,7 @@ export function OfflinePanel({ bbox, zoom, layer, sites, areaLabel, online, onCl
               <strong>{areaLabel}</strong>
             </p>
             <p className="offline-panel__detail">
-              {LAYER_LABELS[layer]} map · zoom {plan.minZoom} to {plan.maxZoom} · about{' '}
+              {LAYER_LABELS[layer]} · zoom {plan.minZoom} to {plan.maxZoom} · about{' '}
               {Math.round(estimatePackMegabytes(plan.tileUrls.length) * 10) / 10} MB
             </p>
             <button

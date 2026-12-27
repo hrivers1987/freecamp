@@ -121,13 +121,15 @@ export default function App() {
   const [error, setError] = useState('');
   const [bbox, setBbox] = useState<BBox | null>(null);
   const [loadedBBox, setLoadedBBox] = useState<BBox | null>(null);
-  const [areaLabel, setAreaLabel] = useState(initialView ? 'Last viewed area' : INITIAL_AREA_LABEL);
+  const [areaLabel, setAreaLabel] = useState(
+    initialView ? initialView.areaLabel || 'Last viewed area' : INITIAL_AREA_LABEL,
+  );
   const [searchMarker, setSearchMarker] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [landFilter, setLandFilter] = useState<LandFilter>(initialView?.landFilter ?? 'all');
   const [campFilter, setCampFilter] = useState<CampFilter>(initialView?.campFilter ?? 'all');
-  const [sortBy, setSortBy] = useState<SortBy>('nearest');
+  const [sortBy, setSortBy] = useState<SortBy>(initialView?.sortBy ?? 'nearest');
   const [tab, setTab] = useState<PanelTab>('explore');
   const [selected, setSelected] = useState<Site | null>(null);
   const [previewSite, setPreviewSite] = useState<Site | null>(null);
@@ -157,8 +159,8 @@ export default function App() {
     saveMapLayer(mapLayer);
   }, [mapLayer]);
 
-  const filtersRef = useRef({ landFilter, campFilter });
-  filtersRef.current = { landFilter, campFilter };
+  const filtersRef = useRef({ landFilter, campFilter, sortBy, areaLabel });
+  filtersRef.current = { landFilter, campFilter, sortBy, areaLabel };
 
   const saveCurrentView = useCallback(() => {
     saveView({ ...viewCenterRef.current, ...filtersRef.current });
@@ -166,7 +168,7 @@ export default function App() {
 
   useEffect(() => {
     saveCurrentView();
-  }, [landFilter, campFilter, saveCurrentView]);
+  }, [landFilter, campFilter, sortBy, areaLabel, saveCurrentView]);
 
   const handleViewChange = useCallback(
     (lat: number, lng: number, zoom: number) => {
@@ -442,6 +444,8 @@ export default function App() {
   }, [sites.length]);
 
   const zoomIn = useCallback(() => {
+    // One step is often not enough to leave the too-large view, so move in twice.
+    mapRef.current?.zoomIn();
     mapRef.current?.zoomIn();
   }, []);
 

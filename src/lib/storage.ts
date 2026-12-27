@@ -1,4 +1,4 @@
-import type { CampFilter, LandFilter, MapLayer, Site, SiteSource } from '../types';
+import type { CampFilter, LandFilter, MapLayer, Site, SiteSource, SortBy } from '../types';
 
 export const SAVED_KEY = 'freecamp.saved.v1';
 export const PINS_KEY = 'freecamp.pins.v1';
@@ -12,6 +12,8 @@ export interface SavedView {
   zoom: number;
   landFilter: LandFilter;
   campFilter: CampFilter;
+  sortBy?: SortBy;
+  areaLabel?: string;
 }
 const LAND_TYPES = new Set(['blm', 'national_forest', 'other_public', 'unknown']);
 const CAMP_TYPES = new Set(['dispersed', 'primitive', 'campground', 'other']);
@@ -163,6 +165,8 @@ export function loadView(): SavedView | null {
       zoom: view.zoom,
       landFilter: (view.landFilter as LandFilter) || 'all',
       campFilter: (view.campFilter as CampFilter) || 'all',
+      sortBy: view.sortBy === 'name' ? 'name' : 'nearest',
+      areaLabel: typeof view.areaLabel === 'string' ? view.areaLabel : '',
     };
   } catch {
     return null;

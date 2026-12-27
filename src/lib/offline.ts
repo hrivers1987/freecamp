@@ -165,10 +165,12 @@ export function savePacks(packs: OfflinePack[]): void {
   }
 }
 
-export async function deletePackTiles(pack: OfflinePack): Promise<void> {
+export async function deletePackTiles(pack: OfflinePack, keepUrls: Set<string> = new Set()): Promise<void> {
   try {
     const cache = await caches.open(TILE_CACHE);
-    await Promise.all(pack.tileUrls.map((url) => cache.delete(url, { ignoreVary: true })));
+    // Tiles can be shared by overlapping offline maps. Keep any tile another pack still needs.
+    const toDelete = pack.tileUrls.filter((url) => !keepUrls.has(url));
+    await Promise.all(toDelete.map((url) => cache.delete(url, { ignoreVary: true })));
   } catch {
     // Nothing to remove.
   }

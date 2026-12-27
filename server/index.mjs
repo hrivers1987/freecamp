@@ -1485,21 +1485,27 @@ async function geocode(rawQuery) {
   if (cached) return cached;
 
   let results = null;
+  let answered = false;
   for (const [name, lookup] of GEOCODERS) {
     try {
       const found = await lookup(query);
-      if (Array.isArray(found) && found.length > 0) {
-        results = found;
-        break;
+      if (Array.isArray(found)) {
+        answered = true;
+        if (found.length > 0) {
+          results = found;
+          break;
+        }
       }
     } catch (error) {
       console.warn(`[freecamp] ${name} place search failed:`, error?.message || error);
     }
   }
-  if (!results) throw new Error('All place search services failed.');
+  // A service answered with an empty list: the place was simply not found.
+  if (!results && !answered) throw new Error('All place search services failed.');
 
-  setCached(cacheKey, results, 24 * 60 * 60 * 1000);
-  return results;
+  const finalResults = results || [];
+  setCached(cacheKey, finalResults, finalResults.length > 0 ? 24 * 60 * 60 * 1000 : 5 * 60 * 1000);
+  return finalResults;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1568,6 +1574,15 @@ async function start() {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
+  });
+  app.get('/health', (_req, res) => {
+    res.json({ ok: true, service: 'freecamp' });
+  });
+  app.get('/robots.txt', (_req, res) => {
+    res.type('text/plain').send('User-agent: *\nAllow: /\nDisallow: /api/\n');
+  });
+  app.get('/favicon.ico', (_req, res) => {
+    res.sendFile(path.join(DIST, 'icons', 'icon-32.png'));
   });
   app.use('/api', createApiApp());
 
