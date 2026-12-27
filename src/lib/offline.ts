@@ -102,16 +102,26 @@ export async function downloadPackTiles(
   let stored = 0;
   let failed = 0;
   let next = 0;
+  // A CORS fetch gives a normal response, which the browser stores at its real size.
+  // Opaque (no-cors) responses are padded heavily against the storage quota, so use them only as a backup.
+  const storeTile = async (url: string, mode: 'cors' | 'no-cors'): Promise<boolean> => {
+    const response = await fetch(url, { mode, cache: 'no-store' });
+    if (mode === 'cors' && !response.ok) throw new Error(`HTTP ${response.status}`);
+    await cache.put(url, response);
+    return true;
+  };
   const attemptsFor = async (url: string): Promise<boolean> => {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (signal?.aborted) return false;
       try {
-        const response = await fetch(url, { mode: 'no-cors', cache: 'no-store' });
-        await cache.put(url, response);
-        return true;
+        return await storeTile(url, 'cors');
       } catch {
-        // Busy tile servers sometimes drop a request. Wait a moment and try again.
-        await new Promise((resolve) => setTimeout(resolve, 400 + attempt * 700));
+        try {
+          return await storeTile(url, 'no-cors');
+        } catch {
+          // Busy tile servers sometimes drop a request. Wait a moment and try again.
+          await new Promise((resolve) => setTimeout(resolve, 400 + attempt * 700));
+        }
       }
     }
     return false;
