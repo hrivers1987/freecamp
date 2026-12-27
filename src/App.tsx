@@ -11,9 +11,9 @@ import { SearchBar } from './components/SearchBar';
 import { ResultsPanel } from './components/ResultsPanel';
 import { DetailsPanel } from './components/DetailsPanel';
 
-const INITIAL_CENTER: [number, number] = [38.35, -109.55];
+const INITIAL_CENTER: [number, number] = [34.25, -111.33];
 const INITIAL_ZOOM = 8;
-const INITIAL_AREA_LABEL = 'Moab & Canyon Country, Utah';
+const INITIAL_AREA_LABEL = 'Payson & Tonto National Forest, Arizona';
 const MAX_BBOX_AREA = 60;
 const MAX_BBOX_SPAN = 16;
 const PAGE_SIZE = 60;
