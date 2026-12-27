@@ -28,6 +28,18 @@ const BLM_URL =
 const USFS_DATASET_URL = 'https://data.fs.usda.gov/geodata/edw/datasets.php?xmlKeyword=recreation';
 const BLM_DATASET_URL =
   'https://gbp-blm-egis.hub.arcgis.com/datasets/blm-natl-recreation-site-points/about';
+const USFS_DISPERSED_URL =
+  process.env.FREECAMP_USFS_DISPERSED_URL ||
+  'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer/0/query';
+const USFS_DISPERSED_DATASET_URL =
+  'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer/0';
+const AZ_PARKS_URL =
+  process.env.FREECAMP_AZ_PARKS_URL ||
+  'https://services2.arcgis.com/gdcQ6sUWKP8qwBmV/ArcGIS/rest/services/ParksInArizona/FeatureServer/0/query';
+const AZ_PARKS_DATASET_URL =
+  'https://services2.arcgis.com/gdcQ6sUWKP8qwBmV/ArcGIS/rest/services/ParksInArizona/FeatureServer/0';
+const FED_FREE_FILE = path.join(__dirname, 'data', 'free-fed-campgrounds.json');
+const FED_FREE_DATASET_URL = 'https://campsiteatlas.com/data/campgrounds';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 const PHOTON_URL = 'https://photon.komoot.io/api/';
 const ARCGIS_GEOCODE_URL =
@@ -695,6 +707,324 @@ async function fetchBlm(bbox, fetchedAt) {
 }
 
 /* ------------------------------------------------------------------ */
+/* USDA Forest Service dispersed camping areas                         */
+/* ------------------------------------------------------------------ */
+
+const USFS_DISPERSED_FIELDS = [
+  'recareaname',
+  'recareadescription',
+  'feedescription',
+  'operational_hours',
+  'restrictions',
+  'reservation_info',
+  'forestname',
+  'recareaurl',
+  'recareaid',
+  'latitude',
+  'longitude',
+].join(',');
+
+async function fetchUsfsDispersed(bbox, fetchedAt) {
+  const { w, s, e, n } = bbox;
+  const features = await arcgisQuery(USFS_DISPERSED_URL, {
+    where: "markeractivity='Dispersed Camping'",
+    geometry: `${w},${s},${e},${n}`,
+    geometryType: 'esriGeometryEnvelope',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: USFS_DISPERSED_FIELDS,
+    returnGeometry: 'false',
+    resultRecordCount: '2000',
+    f: 'json',
+  });
+
+  const sites = [];
+  for (const feature of features) {
+    const props = feature?.attributes || {};
+    const lat = round(Number(props.latitude));
+    const lng = round(Number(props.longitude));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lng < w - 0.05 || lng > e + 0.05 || lat < s - 0.05 || lat > n + 0.05) continue;
+
+    const rawName = cleanHtml(props.recareaname, { maxLength: 180 });
+    if (!rawName) continue;
+    const hours = cleanOptional(props.operational_hours);
+    const description = cleanHtml(props.recareadescription, { maxLength: 2200 });
+    const combinedText = `${rawName} ${hours} ${description}`;
+    // Some entries are day-use picnic areas that carry a dispersed camping icon.
+    if (/\bday[- ]use only\b|\bno overnight (camping|parking)\b/i.test(combinedText)) continue;
+
+    const feeRaw = cleanHtml(props.feedescription, { maxLength: 800 });
+    const hasDollar = /\$\s*\d/.test(feeRaw);
+    const freeText = /(no\s+fees?\b|no\s+cost\b|\bfree\b)/i.test(feeRaw) && !hasDollar;
+    const looksPaid = hasDollar || (/\b(fee|fees|rate|rates|permit)\b/i.test(feeRaw) && !freeText) || /\bper night\b/i.test(feeRaw);
+    if (looksPaid) continue;
+
+    const accessNotes = [];
+    if (hours) accessNotes.push(`Hours: ${hours}`);
+    const forest = cleanHtml(props.forestname, { maxLength: 120 });
+    if (forest) accessNotes.push(`National Forest: ${forest}`);
+    const reservation = cleanHtml(props.reservation_info, { maxLength: 300 });
+    if (reservation) accessNotes.push(`Reservations: ${reservation}`);
+    const restrictions = cleanHtml(props.restrictions, { keepBreaks: true, maxLength: 1000 });
+
+    const recordId = cleanSpaces(props.recareaid || `${lat.toFixed(5)},${lng.toFixed(5)}`);
+    sites.push({
+      id: `usfs-dispersed-${recordId}`,
+      name: rawName,
+      lat,
+      lng,
+      landType: 'national_forest',
+      landLabel: LAND_LABELS.national_forest,
+      agency: 'USDA Forest Service (USFS)',
+      campType: 'dispersed',
+      campLabel: CAMP_LABELS.dispersed,
+      feeStatus: freeText ? 'free' : 'not_listed',
+      feeText: freeText ? feeRaw : 'Fee not listed (USFS dispersed camping area)',
+      description,
+      accessNotes: uniq(accessNotes),
+      amenities: [],
+      restrictions: restrictions ? [restrictions] : [],
+      officialUrl: cleanUrl(props.recareaurl),
+      websiteUrl: '',
+      sources: [
+        {
+          id: 'usfs',
+          name: 'USDA Forest Service',
+          recordId: `dispersed-${recordId}`,
+          url: USFS_DISPERSED_DATASET_URL,
+          datasetUrl: USFS_DISPERSED_DATASET_URL,
+        },
+      ],
+      fetchedAt,
+      _normName: normalizeName(rawName),
+      _exactName: true,
+    });
+  }
+  return { rawCount: features.length, sites };
+}
+
+/* ------------------------------------------------------------------ */
+/* Arizona statewide recreation sites (Arizona State Parks & Trails)  */
+/* ------------------------------------------------------------------ */
+
+function titleCaseWords(value) {
+  return cleanSpaces(value)
+    .toLowerCase()
+    .replace(/\b([a-z])/g, (match) => match.toUpperCase())
+    .replace(/\bOf\b/g, 'of')
+    .replace(/\bAnd\b/g, 'and')
+    .replace(/\bThe\b/g, 'the');
+}
+
+function azAgencyInfo(raw) {
+  const value = cleanSpaces(raw).toUpperCase();
+  if (value === 'FOREST SERVICE') {
+    return { agency: 'USDA Forest Service (USFS)', landType: 'national_forest' };
+  }
+  if (value === 'BUREAU OF LAND MANAGEMENT') {
+    return { agency: 'Bureau of Land Management (BLM)', landType: 'blm' };
+  }
+  if (value === 'NATIONAL PARK SERVICE') {
+    return { agency: 'National Park Service (NPS)', landType: 'other_public' };
+  }
+  if (value === 'ARIZONA STATE PARKS & TRAILS') {
+    return { agency: 'Arizona State Parks & Trails', landType: 'other_public' };
+  }
+  if (value === 'ARIZONA GAME & FISH DEPARTMENT') {
+    return { agency: 'Arizona Game & Fish Department', landType: 'other_public' };
+  }
+  return { agency: titleCaseWords(value) || 'Arizona public land agency', landType: 'other_public' };
+}
+
+async function fetchAzParks(bbox, fetchedAt) {
+  const { w, s, e, n } = bbox;
+  const features = await arcgisQuery(AZ_PARKS_URL, {
+    where: "CAMPGROUND='Y' AND FEE='N'",
+    geometry: `${w},${s},${e},${n}`,
+    geometryType: 'esriGeometryEnvelope',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'OBJECTID,PARKNAME,MANAGENCY,FEE,PARKTYPE,WEBSITE,CAMPGROUND,FACILITYJURISDICTION,LAT,LONG_,STREET,CITY,COUNTY,OHV',
+    returnGeometry: 'false',
+    resultRecordCount: '2000',
+    f: 'json',
+  });
+
+  const sites = [];
+  for (const feature of features) {
+    const props = feature?.attributes || {};
+    const lat = round(Number(props.LAT));
+    const lng = round(Number(props.LONG_));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lng < w - 0.05 || lng > e + 0.05 || lat < s - 0.05 || lat > n + 0.05) continue;
+
+    const rawName = cleanHtml(props.PARKNAME, { maxLength: 180 });
+    if (!rawName) continue;
+    // Park-level rows name a whole forest or region and have no single campsite.
+    if (/^[A-Z0-9 .'-]+ NATIONAL FOREST$/.test(rawName)) continue;
+    const { agency, landType } = azAgencyInfo(props.MANAGENCY);
+    const parkType = cleanHtml(props.PARKTYPE, { maxLength: 80 });
+    const comments = cleanHtml(props.COMMENTS, { maxLength: 1600 });
+    const city = cleanHtml(props.CITY, { maxLength: 80 });
+    const county = cleanHtml(props.COUNTY, { maxLength: 80 });
+    const street = cleanHtml(props.STREET, { maxLength: 160 });
+
+    const descriptionParts = [];
+    if (comments) descriptionParts.push(comments);
+    if (parkType) descriptionParts.push(`${parkType.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())} managed by ${agency}.`);
+    const description = descriptionParts.join(' ');
+
+    const accessNotes = [];
+    const location = uniq([street, city, county ? `${titleCaseWords(county)} County` : '']);
+    if (location.length) accessNotes.push(`Location: ${location.join(', ')}`);
+    const amenities = [];
+    if (String(props.OHV || '').trim().toUpperCase() === 'Y') {
+      amenities.push('OHV use allowed at this site (per Arizona Parks & Trails)');
+    }
+
+    const recordId = cleanSpaces(props.OBJECTID || `${lat.toFixed(5)},${lng.toFixed(5)}`);
+    const campType = /dispersed/i.test(`${rawName} ${comments}`) ? 'dispersed' : 'campground';
+    sites.push({
+      id: `az-${recordId}`,
+      name: rawName,
+      lat,
+      lng,
+      landType,
+      landLabel: LAND_LABELS[landType],
+      agency,
+      campType,
+      campLabel: CAMP_LABELS[campType],
+      feeStatus: 'free',
+      feeText: 'No fee (per Arizona Parks & Trails)',
+      description,
+      accessNotes: uniq(accessNotes),
+      amenities: uniq(amenities),
+      restrictions: [],
+      officialUrl: cleanUrl(props.WEBSITE),
+      websiteUrl: '',
+      sources: [
+        {
+          id: 'az',
+          name: 'Arizona State Parks & Trails',
+          recordId,
+          url: AZ_PARKS_DATASET_URL,
+          datasetUrl: AZ_PARKS_DATASET_URL,
+        },
+      ],
+      fetchedAt,
+      _normName: normalizeName(rawName),
+      _exactName: true,
+    });
+  }
+  return { rawCount: features.length, sites };
+}
+
+/* ------------------------------------------------------------------ */
+/* Recreation.gov federal campgrounds (free ones, bundled snapshot)    */
+/* ------------------------------------------------------------------ */
+
+let fedFreeRows = null;
+function loadFedFreeRows() {
+  if (fedFreeRows) return fedFreeRows;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(FED_FREE_FILE, 'utf8'));
+    fedFreeRows = Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.warn('[freecamp] Could not read bundled Recreation.gov data:', error?.message || error);
+    fedFreeRows = [];
+  }
+  return fedFreeRows;
+}
+
+const FED_AGENCY_LABELS = {
+  FS: 'USDA Forest Service (USFS)',
+  BLM: 'Bureau of Land Management (BLM)',
+  NPS: 'National Park Service (NPS)',
+  USACE: 'US Army Corps of Engineers (USACE)',
+  BOR: 'Bureau of Reclamation',
+  FWS: 'US Fish and Wildlife Service (FWS)',
+  NAVY: 'US Navy',
+};
+
+async function fetchFedFree(bbox, fetchedAt) {
+  const rows = loadFedFreeRows();
+  const { w, s, e, n } = bbox;
+  const sites = [];
+  for (const row of rows) {
+    const lat = round(Number(row.lat));
+    const lng = round(Number(row.lon));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lng < w - 0.05 || lng > e + 0.05 || lat < s - 0.05 || lat > n + 0.05) continue;
+    const rawName = cleanHtml(row.name, { maxLength: 180 });
+    if (!rawName) continue;
+
+    const code = cleanSpaces(row.agency).toUpperCase();
+    const agency = FED_AGENCY_LABELS[code] || titleCaseWords(code);
+    const landType = code === 'FS' ? 'national_forest' : code === 'BLM' ? 'blm' : 'other_public';
+    const recArea = cleanHtml(row.rec_area, { maxLength: 180 });
+    const description = recArea ? `${agency} campground in ${recArea}.` : `${agency} campground.`;
+
+    const accessNotes = [];
+    const booking = String(row.booking || '').trim().toLowerCase();
+    if (booking === 'first-come') accessNotes.push('First come, first served (per Recreation.gov data)');
+    else if (booking === 'reservable') accessNotes.push('Reservable on Recreation.gov');
+    else if (booking === 'partly') accessNotes.push('Partly reservable on Recreation.gov');
+
+    const amenities = [];
+    const totalSites = Number(row.total_sites);
+    if (Number.isFinite(totalSites) && totalSites > 0) amenities.push(`Total sites: ${totalSites}`);
+    const maxRv = cleanSpaces(row.max_rv_length_ft);
+    if (maxRv) amenities.push(`Longest RV listed: ${maxRv} ft`);
+    const yes = (value) => String(value || '').trim().toLowerCase() === 'true';
+    if (yes(row.electric)) amenities.push('Electric hookups listed');
+    if (yes(row.water)) amenities.push('Water listed');
+    if (yes(row.sewer)) amenities.push('Sewer listed');
+    if (yes(row.pets)) amenities.push('Pets listed (check current rules)');
+    if (yes(row.campfires)) amenities.push('Campfires listed (check current fire bans)');
+
+    const campType = /dispersed/i.test(rawName)
+      ? 'dispersed'
+      : /primitive|backcountry/i.test(rawName)
+        ? 'primitive'
+        : 'campground';
+    const recordId = cleanSpaces(row.facility_id || `${lat.toFixed(5)},${lng.toFixed(5)}`);
+    sites.push({
+      id: `fed-${recordId}`,
+      name: rawName,
+      lat,
+      lng,
+      landType,
+      landLabel: LAND_LABELS[landType],
+      agency,
+      campType,
+      campLabel: CAMP_LABELS[campType],
+      feeStatus: 'free',
+      feeText: 'Confirmed free (Recreation.gov data)',
+      description,
+      accessNotes: uniq(accessNotes),
+      amenities: uniq(amenities),
+      restrictions: [],
+      officialUrl: cleanUrl(row.nps_url || row.book_url),
+      websiteUrl: '',
+      sources: [
+        {
+          id: 'fed',
+          name: 'Recreation.gov',
+          recordId,
+          url: FED_FREE_DATASET_URL,
+          datasetUrl: FED_FREE_DATASET_URL,
+        },
+      ],
+      fetchedAt,
+      _normName: normalizeName(rawName),
+      _exactName: true,
+    });
+  }
+  return { rawCount: rows.length, sites };
+}
+
+/* ------------------------------------------------------------------ */
 /* Merging                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -704,7 +1034,7 @@ function normalizeName(name) {
     .normalize('NFKD')
     .replace(/[^a-z0-9 ]/g, ' ')
     .replace(
-      /\b(the|at|free|dispersed|camping|campsite|campsites|campground|campgrounds|designated|recreation|area|site|sites|group)\b/g,
+      /\b(the|at|free|dispersed|camping|campsite|campsites|campground|campgrounds|designated|recreation|area|site|sites|group|overnight|hiker|biker|hbo)\b/g,
       ' ',
     )
     .replace(/\s+/g, ' ')
@@ -730,57 +1060,58 @@ function namesMatch(a, b) {
   return false;
 }
 
-function mergeSites(osmSites, agencySites) {
-  const merged = [...osmSites];
-  const consumed = new Set();
-  const additions = [];
+function mergeSitePair(base, incoming) {
+  const baseFree = base.feeStatus === 'free';
+  const incomingFree = incoming.feeStatus === 'free';
+  const baseAllCaps = base.name === base.name.toUpperCase() && /[A-Z]{3}/.test(base.name);
+  const incomingMixed = incoming.name !== incoming.name.toUpperCase();
+  const name = baseAllCaps && incomingMixed ? incoming.name : base.name;
+  return {
+    ...base,
+    name,
+    description: base.description || incoming.description,
+    accessNotes: uniq([...base.accessNotes, ...incoming.accessNotes]),
+    amenities: uniq([...base.amenities, ...incoming.amenities]),
+    restrictions: uniq([...base.restrictions, ...incoming.restrictions]),
+    officialUrl: base.officialUrl || incoming.officialUrl || '',
+    websiteUrl: base.websiteUrl || incoming.websiteUrl || '',
+    feeStatus: baseFree || incomingFree ? 'free' : 'not_listed',
+    feeText: baseFree ? base.feeText : incomingFree ? incoming.feeText : base.feeText || incoming.feeText,
+    sources: uniqueBy([...base.sources, ...incoming.sources], (source) => `${source.id}:${source.recordId}`),
+  };
+}
 
-  for (const agency of agencySites) {
+// Agency records are listed first so their names, links and notes win when the
+// same place also appears in OpenStreetMap or another agency layer.
+function mergeSites(osmSites, agencySites, otherSites = []) {
+  const merged = [];
+  const ordered = [...agencySites, ...otherSites, ...osmSites];
+
+  for (const site of ordered) {
     let bestIndex = -1;
     let bestDistance = Infinity;
     for (let i = 0; i < merged.length; i += 1) {
-      const osm = merged[i];
-      if (!osm || consumed.has(osm.id)) continue;
-      if (osm.sources[0]?.id !== 'osm') continue;
-      const distance = distanceMeters(osm, agency);
-      if (distance > 220) continue;
-      if (!namesMatch(osm, agency)) continue;
+      const existing = merged[i];
+      const distance = distanceMeters(existing, site);
+      const exactName =
+        Boolean(site._normName) && site._normName === existing._normName && site._normName.length >= 4;
+      // Exact name matches may sit a few hundred metres apart between agencies;
+      // looser name matches must be close together.
+      if (distance > (exactName ? 800 : 220)) continue;
+      if (!namesMatch(existing, site)) continue;
       if (distance < bestDistance) {
         bestDistance = distance;
         bestIndex = i;
       }
     }
-
     if (bestIndex === -1) {
-      additions.push(agency);
-      continue;
+      merged.push(site);
+    } else {
+      merged[bestIndex] = mergeSitePair(merged[bestIndex], site);
     }
-
-    const osm = merged[bestIndex];
-    consumed.add(osm.id);
-    const agencyFree = agency.feeStatus === 'free';
-    const osmFree = osm.feeStatus === 'free';
-    const feeStatus = agencyFree || osmFree ? 'free' : 'not_listed';
-    const feeText = agencyFree ? agency.feeText : osmFree ? osm.feeText : agency.feeText || osm.feeText;
-
-    merged[bestIndex] = {
-      ...osm,
-      ...agency,
-      id: agency.id,
-      name: agency.name || osm.name,
-      description: agency.description || osm.description,
-      accessNotes: uniq([...agency.accessNotes, ...osm.accessNotes]),
-      amenities: uniq([...agency.amenities, ...osm.amenities]),
-      restrictions: uniq([...agency.restrictions, ...osm.restrictions]),
-      officialUrl: agency.officialUrl || osm.officialUrl || '',
-      websiteUrl: agency.websiteUrl || osm.websiteUrl || '',
-      feeStatus,
-      feeText,
-      sources: uniqueBy([...agency.sources, ...osm.sources], (source) => `${source.id}:${source.recordId}`),
-    };
   }
 
-  return [...merged.filter((site) => !consumed.has(site.id)), ...additions];
+  return merged;
 }
 
 function publicSite(site) {
@@ -822,13 +1153,19 @@ async function buildSitesResponse(bbox) {
   const keyBase = `${w.toFixed(3)},${s.toFixed(3)},${e.toFixed(3)},${n.toFixed(3)}`;
   const osmKey = `osm:${keyBase}`;
   const usfsKey = `usfs:${keyBase}`;
+  const usfsDisKey = `usfsd:${keyBase}`;
   const blmKey = `blm:${keyBase}`;
+  const azKey = `az:${keyBase}`;
+  const fedKey = `fed:${keyBase}`;
 
   const cachedOsm = getCached(osmKey);
   const cachedUsfs = getCached(usfsKey);
+  const cachedUsfsDis = getCached(usfsDisKey);
   const cachedBlm = getCached(blmKey);
+  const cachedAz = getCached(azKey);
+  const cachedFed = getCached(fedKey);
 
-  const [osmResult, usfsResult, blmResult] = await Promise.all([
+  const [osmResult, usfsResult, usfsDisResult, blmResult, azResult, fedResult] = await Promise.all([
     cachedOsm
       ? Promise.resolve({ ok: true, ...cachedOsm })
       : settleSource('OpenStreetMap', async () => {
@@ -843,6 +1180,13 @@ async function buildSitesResponse(bbox) {
           setCached(usfsKey, result, 15 * 60 * 1000);
           return result;
         }),
+    cachedUsfsDis
+      ? Promise.resolve({ ok: true, ...cachedUsfsDis })
+      : settleSource('USFS dispersed camping', async () => {
+          const result = await fetchUsfsDispersed(bbox, fetchedAt);
+          setCached(usfsDisKey, result, 15 * 60 * 1000);
+          return result;
+        }),
     cachedBlm
       ? Promise.resolve({ ok: true, ...cachedBlm })
       : settleSource('BLM', async () => {
@@ -850,17 +1194,34 @@ async function buildSitesResponse(bbox) {
           setCached(blmKey, result, 15 * 60 * 1000);
           return result;
         }),
+    cachedAz
+      ? Promise.resolve({ ok: true, ...cachedAz })
+      : settleSource('Arizona Parks & Trails', async () => {
+          const result = await fetchAzParks(bbox, fetchedAt);
+          setCached(azKey, result, 15 * 60 * 1000);
+          return result;
+        }),
+    cachedFed
+      ? Promise.resolve({ ok: true, ...cachedFed })
+      : settleSource('Recreation.gov federal campgrounds', async () => {
+          const result = await fetchFedFree(bbox, fetchedAt);
+          setCached(fedKey, result, 15 * 60 * 1000);
+          return result;
+        }),
   ]);
 
-  if (!osmResult.ok && !usfsResult.ok && !blmResult.ok) {
+  const usfsOk = usfsResult.ok || usfsDisResult.ok;
+  const usfsSites = [...(usfsResult.sites || []), ...(usfsDisResult.sites || [])];
+  if (!osmResult.ok && !usfsOk && !blmResult.ok && !azResult.ok && !fedResult.ok) {
     const error = new Error('All campsite data sources are unavailable right now. Try again in a moment.');
     error.statusCode = 503;
     throw error;
   }
 
   const osmSites = osmResult.sites.map((site) => ({ ...site, fetchedAt }));
-  const agencySites = [...usfsResult.sites, ...blmResult.sites].map((site) => ({ ...site, fetchedAt }));
-  const merged = mergeSites(osmSites, agencySites).map(publicSite);
+  const agencySites = [...usfsSites, ...blmResult.sites].map((site) => ({ ...site, fetchedAt }));
+  const otherSites = [...azResult.sites, ...fedResult.sites].map((site) => ({ ...site, fetchedAt }));
+  const merged = mergeSites(osmSites, agencySites, otherSites).map(publicSite);
   merged.sort((a, b) => a.name.localeCompare(b.name));
 
   const sources = [
@@ -875,10 +1236,10 @@ async function buildSitesResponse(bbox) {
     {
       id: 'usfs',
       name: 'USDA Forest Service',
-      ok: usfsResult.ok,
-      rawCount: usfsResult.rawCount,
-      keptCount: usfsResult.sites.length,
-      error: usfsResult.ok ? undefined : usfsResult.error,
+      ok: usfsOk,
+      rawCount: (usfsResult.rawCount || 0) + (usfsDisResult.rawCount || 0),
+      keptCount: usfsSites.length,
+      error: usfsOk ? undefined : usfsResult.error || usfsDisResult.error,
     },
     {
       id: 'blm',
@@ -887,6 +1248,22 @@ async function buildSitesResponse(bbox) {
       rawCount: blmResult.rawCount,
       keptCount: blmResult.sites.length,
       error: blmResult.ok ? undefined : blmResult.error,
+    },
+    {
+      id: 'az',
+      name: 'Arizona State Parks & Trails',
+      ok: azResult.ok,
+      rawCount: azResult.rawCount,
+      keptCount: azResult.sites.length,
+      error: azResult.ok ? undefined : azResult.error,
+    },
+    {
+      id: 'fed',
+      name: 'Recreation.gov federal campgrounds',
+      ok: fedResult.ok,
+      rawCount: fedResult.rawCount,
+      keptCount: fedResult.sites.length,
+      error: fedResult.ok ? undefined : fedResult.error,
     },
   ];
 

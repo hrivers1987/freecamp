@@ -23,7 +23,7 @@ function stringList(value: unknown): string[] {
 function normalizeSource(value: unknown): SiteSource | null {
   if (!value || typeof value !== 'object') return null;
   const source = value as Record<string, unknown>;
-  if (typeof source.id !== 'string' || !['osm', 'usfs', 'blm'].includes(source.id)) return null;
+  if (typeof source.id !== 'string' || !['osm', 'usfs', 'blm', 'fed', 'az'].includes(source.id)) return null;
   return {
     id: source.id as SiteSource['id'],
     name: typeof source.name === 'string' ? source.name : 'Data source',

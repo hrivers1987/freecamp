@@ -98,7 +98,7 @@ export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin, 
   const websiteIsOfficial = Boolean(site.officialUrl);
   const officialLabel = websiteIsOfficial ? 'Official agency page' : 'Website listed in source';
   const officialNote = site.officialUrl
-    ? site.sources.some((source) => source.id === 'usfs' || source.id === 'blm')
+          ? site.sources.some((source) => ['usfs', 'blm', 'fed', 'az'].includes(source.id))
       ? 'Published by the managing agency.'
       : ''
     : 'This link comes from OpenStreetMap. It is not confirmed as an official page.';

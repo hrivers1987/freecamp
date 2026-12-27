@@ -57,6 +57,8 @@ export const SOURCE_SHORT: Record<string, string> = {
   osm: 'OpenStreetMap',
   usfs: 'USFS',
   blm: 'BLM',
+  fed: 'Recreation.gov',
+  az: 'Arizona Parks',
 };
 
 export function formatCoords(lat: number, lng: number, digits = 5): string {
@@ -137,7 +139,9 @@ export function hostname(url: string): string {
 export function sourceLabel(source: SiteSource): string {
   if (source.id === 'osm') return `OpenStreetMap ${source.recordId}`;
   if (source.id === 'usfs') return `USDA Forest Service site ${source.recordId}`;
-  return `BLM facility ${source.recordId}`;
+  if (source.id === 'blm') return `BLM facility ${source.recordId}`;
+  if (source.id === 'az') return `Arizona Parks & Trails site ${source.recordId}`;
+  return `Recreation.gov facility ${source.recordId}`;
 }
 
 export function formatFetchedDate(value: string): string {
