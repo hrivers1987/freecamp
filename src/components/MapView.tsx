@@ -182,7 +182,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     // A tap on the zoom buttons is a map move, so the area label becomes "Current map view".
     const zoomElement = zoomControl.getContainer();
     const onZoomControlClick = () => onUserMoveRef.current();
-    zoomElement?.addEventListener('click', onZoomControlClick);
+    zoomElement?.addEventListener('click', onZoomControlClick, true);
 
     const clusters = L.markerClusterGroup({
       showCoverageOnHover: false,
@@ -253,7 +253,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
 
     return () => {
       observer.disconnect();
-      zoomElement?.removeEventListener('click', onZoomControlClick);
+      zoomElement?.removeEventListener('click', onZoomControlClick, true);
       map.off('moveend', onMoveEnd);
       map.remove();
       mapRef.current = null;
