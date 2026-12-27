@@ -537,7 +537,7 @@ export default function App() {
   }, [sites.length]);
 
   const zoomIn = useCallback(() => {
-    // One step is often not enough to leave the too-large view, so the map moves in two levels.
+    // One tap must leave the too-large view even on a tall phone screen.
     mapRef.current?.zoomIn();
   }, []);
 

@@ -134,7 +134,8 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
         mapRef.current?.flyTo([lat, lng], zoom, { duration: 0.85 });
       },
       zoomIn: () => {
-        mapRef.current?.zoomIn(2);
+        // Enough levels for a phone screen to get under the largest allowed area in one tap.
+        mapRef.current?.zoomIn(3);
       },
     }),
     [],
