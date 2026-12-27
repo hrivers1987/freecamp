@@ -21,20 +21,35 @@ interface SiteCardProps {
 export function SiteCard({ site, selected, saved, userLocation, onOpen, onToggleSave }: SiteCardProps) {
   const miles = userLocation ? distanceMiles(userLocation, { lat: site.lat, lng: site.lng }) : null;
   const isUnnamed = site.name.startsWith('Unnamed ');
+  const isCustom = Boolean(site.custom);
 
   return (
     <article className={`site-card${selected ? ' site-card--selected' : ''}`}>
       <button type="button" className="site-card__main" onClick={() => onOpen(site)}>
         <span className="site-card__title-row">
-          <span className="site-card__land-dot" style={{ background: LAND_COLORS[site.landType] }} />
+          <span
+            className="site-card__land-dot"
+            style={{ background: isCustom ? '#b45309' : LAND_COLORS[site.landType] }}
+          />
           <span className="site-card__name">{site.name}</span>
         </span>
         <span className="site-card__badges">
-          <span className="mini-badge">{LAND_SHORT[site.landType]}</span>
-          <span className="mini-badge mini-badge--plain">{CAMP_SHORT[site.campType]}</span>
-          <span className={`mini-badge ${site.feeStatus === 'free' ? 'mini-badge--free' : 'mini-badge--muted'}`}>
-            {site.feeStatus === 'free' ? 'Free listed' : 'Fee not listed'}
-          </span>
+          {isCustom ? (
+            <>
+              <span className="mini-badge">Your pin</span>
+              <span className="mini-badge mini-badge--plain">
+                {site.description ? 'Has notes' : 'No notes'}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="mini-badge">{LAND_SHORT[site.landType]}</span>
+              <span className="mini-badge mini-badge--plain">{CAMP_SHORT[site.campType]}</span>
+              <span className={`mini-badge ${site.feeStatus === 'free' ? 'mini-badge--free' : 'mini-badge--muted'}`}>
+                {site.feeStatus === 'free' ? 'Free listed' : 'Fee not listed'}
+              </span>
+            </>
+          )}
         </span>
         <span className="site-card__meta">
           <MapPinIcon size={14} />
