@@ -81,12 +81,16 @@ export function OfflinePanel({ bbox, zoom, layer, sites, areaLabel, online, onCl
       const next = [pack, ...packs];
       setPacks(next);
       savePacks(next);
-      saveOfflineSites(sites, pack.bbox);
-      setMessage(
-        result.failed > 0
-          ? `Saved ${result.stored} map tiles for offline use. ${result.failed} did not download.`
-          : `Saved ${result.stored} map tiles and ${sites.length} campsites for offline use.`,
-      );
+      if (sites.length > 0) saveOfflineSites(sites, pack.bbox);
+      if (result.failed > 0) {
+        setMessage(`Saved ${result.stored} map tiles for offline use. ${result.failed} did not download.`);
+      } else if (sites.length > 0) {
+        setMessage(`Saved ${result.stored} map tiles and ${sites.length} campsites for offline use.`);
+      } else {
+        setMessage(
+          `Saved ${result.stored} map tiles. The campsite list was still loading, so save again once it shows sites.`,
+        );
+      }
     } catch {
       setError('Could not save the map. Check your connection and try again.');
     } finally {
