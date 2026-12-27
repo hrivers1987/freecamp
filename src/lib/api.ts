@@ -44,12 +44,16 @@ export async function fetchSites(bbox: BBox, signal?: AbortSignal): Promise<Site
   return data;
 }
 
-export async function fetchGeocode(query: string): Promise<GeocodeResult[]> {
+export async function fetchGeocode(query: string, signal?: AbortSignal): Promise<GeocodeResult[]> {
   const params = new URLSearchParams({ q: query });
   let response: Response;
   try {
-    response = await fetch(`/api/geocode?${params.toString()}`, { headers: { Accept: 'application/json' } });
-  } catch {
+    response = await fetch(`/api/geocode?${params.toString()}`, {
+      signal,
+      headers: { Accept: 'application/json' },
+    });
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') throw error;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       throw new Error('You are offline. Place search needs a connection. Enter coordinates instead.');
     }

@@ -17,6 +17,7 @@ import { SOURCE_SHORT } from '../lib/format';
 interface ResultsPanelProps {
   mode: 'sidebar' | 'sheet';
   sheetExpanded: boolean;
+  hidden?: boolean;
   onToggleSheet: () => void;
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
@@ -50,6 +51,7 @@ interface ResultsPanelProps {
 export function ResultsPanel({
   mode,
   sheetExpanded,
+  hidden = false,
   onToggleSheet,
   tab,
   onTabChange,
@@ -501,8 +503,10 @@ export function ResultsPanel({
   return (
     <section
       ref={panelRef}
-      className={`results-panel results-panel--${mode}${sheetExpanded ? ' results-panel--expanded' : ''}${dragging ? ' results-panel--dragging' : ''}`}
+      className={`results-panel results-panel--${mode}${sheetExpanded ? ' results-panel--expanded' : ''}${dragging ? ' results-panel--dragging' : ''}${hidden ? ' results-panel--hidden' : ''}`}
       aria-label="Campsite results"
+      aria-hidden={hidden || undefined}
+      inert={hidden || undefined}
     >
       {isSheet && (
         <button

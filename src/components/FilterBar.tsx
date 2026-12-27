@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { CampFilter, LandFilter } from '../types';
 import { CAMP_FILTERS, LAND_FILTERS } from '../lib/format';
 
@@ -18,9 +19,26 @@ export function FilterBar({
 }: FilterBarProps) {
   const activeCount = (landFilter !== 'all' ? 1 : 0) + (campFilter !== 'all' ? 1 : 0);
   const active = activeCount > 0;
+  const filtersRef = useRef<HTMLDivElement | null>(null);
+
+  // On phones the chip rows scroll sideways. Keep the selected chip in view when it changes or a saved filter loads.
+  useEffect(() => {
+    const container = filtersRef.current;
+    if (!container) return;
+    container.querySelectorAll<HTMLElement>('.chip-row .chip--active').forEach((chip) => {
+      const row = chip.parentElement;
+      if (!row) return;
+      const chipRect = chip.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      if (chipRect.left < rowRect.left || chipRect.right > rowRect.right) {
+        const delta = chipRect.left + chipRect.width / 2 - (rowRect.left + rowRect.width / 2);
+        row.scrollTo({ left: Math.max(0, row.scrollLeft + delta), behavior: 'auto' });
+      }
+    });
+  }, [landFilter, campFilter]);
 
   return (
-    <div className="filters">
+    <div className="filters" ref={filtersRef}>
       <div className="filter-group" role="group" aria-label="Filter by land type">
         <div className="filter-label-row">
           <span className="filter-label">

@@ -25,6 +25,7 @@ import {
 interface DetailsPanelProps {
   site: Site;
   saved: boolean;
+  inert?: boolean;
   onClose: () => void;
   onToggleSave: (site: Site) => void;
   onDeletePin?: (site: Site) => void;
@@ -67,7 +68,7 @@ function ExternalLink({
   );
 }
 
-export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin, onEditPin }: DetailsPanelProps) {
+export function DetailsPanel({ site, saved, inert = false, onClose, onToggleSave, onDeletePin, onEditPin }: DetailsPanelProps) {
   const [copied, setCopied] = useState(false);
   const isCustom = Boolean(site.custom);
   const copyTimerRef = useRef<number | null>(null);
@@ -126,7 +127,14 @@ export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin, 
   }
 
   return (
-    <aside className="details-panel" role="dialog" aria-modal="true" aria-label={`${site.name} details`}>
+    <aside
+      className="details-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${site.name} details`}
+      aria-hidden={inert || undefined}
+      inert={inert || undefined}
+    >
       <header className="details-head">
         <button ref={closeRef} type="button" className="details-close" onClick={onClose} aria-label="Close campsite details">
           <CloseIcon size={21} />

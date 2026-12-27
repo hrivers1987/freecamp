@@ -21,10 +21,15 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       .catch((error: unknown) => {
         console.warn('Freecamp offline support could not start.', error);
       });
-    // When a new app version takes over, reload once so the phone shows it.
+    // When a new app version takes over, reload the map once so the phone shows it.
+    // If the user is typing in a form or reading a list or details, wait for the next app open instead.
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController || reloading) return;
+      const busy = document.querySelector(
+        '.pin-form-backdrop, .details-panel, .results-panel--expanded, .pin-preview',
+      );
+      if (busy) return;
       reloading = true;
       window.location.reload();
     });

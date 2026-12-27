@@ -25,6 +25,7 @@ interface MapViewProps {
   onToggleAddMode: () => void;
   onOpenOffline: () => void;
   onMapPick: (point: LatLng) => void;
+  onMapClick: () => void;
   onSelectSite: (site: Site) => void;
   onMovePin: (site: Site, point: LatLng) => void;
   onBoundsChange: (bbox: BBox) => void;
@@ -77,6 +78,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     onToggleAddMode,
     onOpenOffline,
     onMapPick,
+    onMapClick,
     onSelectSite,
     onMovePin,
     onBoundsChange,
@@ -104,6 +106,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
   const onBoundsRef = useRef(onBoundsChange);
   const onUserMoveRef = useRef(onUserMove);
   const onMapPickRef = useRef(onMapPick);
+  const onMapClickRef = useRef(onMapClick);
   const onMovePinRef = useRef(onMovePin);
   const onViewChangeRef = useRef(onViewChange);
   const addModeRef = useRef(addMode);
@@ -112,6 +115,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
   onBoundsRef.current = onBoundsChange;
   onUserMoveRef.current = onUserMove;
   onMapPickRef.current = onMapPick;
+  onMapClickRef.current = onMapClick;
   onMovePinRef.current = onMovePin;
   onViewChangeRef.current = onViewChange;
   addModeRef.current = addMode;
@@ -130,7 +134,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
         mapRef.current?.flyTo([lat, lng], zoom, { duration: 0.85 });
       },
       zoomIn: () => {
-        mapRef.current?.zoomIn(2);
+        mapRef.current?.zoomIn(1);
       },
     }),
     [],
@@ -220,8 +224,12 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     map.on('moveend', onMoveEnd);
     map.on('dragstart', () => onUserMoveRef.current());
     map.on('click', (event: L.LeafletMouseEvent) => {
-      if (!addModeRef.current) return;
-      onMapPickRef.current({ lat: event.latlng.lat, lng: event.latlng.lng });
+      if (addModeRef.current) {
+        onMapPickRef.current({ lat: event.latlng.lat, lng: event.latlng.lng });
+        return;
+      }
+      // A tap on empty map closes a pin preview card.
+      onMapClickRef.current();
     });
     map.whenReady(() => {
       emitBounds(true);

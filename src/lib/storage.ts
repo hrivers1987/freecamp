@@ -95,11 +95,13 @@ export function loadSavedSites(): Site[] {
   }
 }
 
-export function saveSavedSites(sites: Site[]): void {
+export function saveSavedSites(sites: Site[]): boolean {
   try {
     window.localStorage.setItem(SAVED_KEY, JSON.stringify(sites));
+    return true;
   } catch {
     // Storage can be full or blocked (for example in private mode). The list still works for this visit.
+    return false;
   }
 }
 
@@ -121,11 +123,13 @@ function loadSiteList(key: string): Site[] {
   }
 }
 
-function saveSiteList(key: string, sites: Site[]): void {
+function saveSiteList(key: string, sites: Site[]): boolean {
   try {
     window.localStorage.setItem(key, JSON.stringify(sites));
+    return true;
   } catch {
     // Storage can be full or blocked (for example in private mode). The list still works for this visit.
+    return false;
   }
 }
 
@@ -133,8 +137,8 @@ export function loadPins(): Site[] {
   return loadSiteList(PINS_KEY).map((site) => ({ ...site, custom: true }));
 }
 
-export function savePins(sites: Site[]): void {
-  saveSiteList(PINS_KEY, sites);
+export function savePins(sites: Site[]): boolean {
+  return saveSiteList(PINS_KEY, sites);
 }
 
 export function loadMapLayer(): MapLayer {
@@ -162,6 +166,9 @@ export function loadView(): SavedView | null {
     const view = JSON.parse(raw) as Partial<SavedView>;
     if (typeof view.lat !== 'number' || typeof view.lng !== 'number' || typeof view.zoom !== 'number') return null;
     if (!Number.isFinite(view.lat) || !Number.isFinite(view.lng) || !Number.isFinite(view.zoom)) return null;
+    // A damaged saved view must not leave the map on a blank part of the world or an invalid zoom.
+    if (view.lat < -90 || view.lat > 90 || view.lng < -180 || view.lng > 180) return null;
+    if (view.zoom < 4 || view.zoom > 18) return null;
     const landFilter =
       view.landFilter === 'all' || (typeof view.landFilter === 'string' && LAND_TYPES.has(view.landFilter))
         ? (view.landFilter as LandFilter)

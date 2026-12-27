@@ -26,9 +26,15 @@ export function AddPinPanel({
   const [notes, setNotes] = useState(initialNotes);
   const [error, setError] = useState('');
   const nameRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const isEditing = heading === 'Edit pin';
 
   useEffect(() => {
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
     nameRef.current?.focus({ preventScroll: true });
+    return () => {
+      previousFocusRef.current?.focus?.({ preventScroll: true });
+    };
   }, []);
 
   useEffect(() => {
@@ -62,7 +68,12 @@ export function AddPinPanel({
       >
         <div className="pin-form__head">
           <h2 id="pin-form-title">{heading}</h2>
-          <button type="button" className="pin-form__close" onClick={onCancel} aria-label="Cancel adding a pin">
+          <button
+            type="button"
+            className="pin-form__close"
+            onClick={onCancel}
+            aria-label={isEditing ? 'Cancel editing pin' : 'Cancel adding a pin'}
+          >
             <CloseIcon size={20} />
           </button>
         </div>

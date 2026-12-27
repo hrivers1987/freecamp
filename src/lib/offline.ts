@@ -23,6 +23,7 @@ export interface OfflinePack {
 }
 
 export interface OfflineSites {
+  packId: string;
   bbox: [number, number, number, number];
   sites: Site[];
   savedAt: string;
@@ -106,7 +107,7 @@ export async function downloadPackTiles(
   // A CORS fetch gives a normal response, which the browser stores at its real size.
   // Opaque (no-cors) responses are padded heavily against the storage quota, so use them only as a backup.
   const storeTile = async (url: string, mode: 'cors' | 'no-cors'): Promise<boolean> => {
-    const response = await fetch(url, { mode, cache: 'no-store' });
+    const response = await fetch(url, { mode, cache: 'no-store', signal });
     if (mode === 'cors' && !response.ok) throw new Error(`HTTP ${response.status}`);
     await cache.put(url, response);
     return true;
@@ -117,9 +118,11 @@ export async function downloadPackTiles(
       try {
         return await storeTile(url, 'cors');
       } catch {
+        if (signal?.aborted) return false;
         try {
           return await storeTile(url, 'no-cors');
         } catch {
+          if (signal?.aborted) return false;
           // Busy tile servers sometimes drop a request. Wait a moment and try again.
           await new Promise((resolve) => setTimeout(resolve, 400 + attempt * 700));
         }
@@ -166,24 +169,97 @@ export function savePacks(packs: OfflinePack[]): void {
   }
 }
 
-export async function deletePackTiles(pack: OfflinePack, keepUrls: Set<string> = new Set()): Promise<void> {
+export async function deleteOrphanTiles(urls: string[], keepUrls: Set<string> = new Set()): Promise<void> {
   try {
     const cache = await caches.open(TILE_CACHE);
     // Tiles can be shared by overlapping offline maps. Keep any tile another pack still needs.
-    const toDelete = pack.tileUrls.filter((url) => !keepUrls.has(url));
+    const toDelete = urls.filter((url) => !keepUrls.has(url));
     await Promise.all(toDelete.map((url) => cache.delete(url, { ignoreVary: true })));
   } catch {
     // Nothing to remove.
   }
 }
 
-export function saveOfflineSites(sites: Site[], bbox: [number, number, number, number]): void {
+export async function deletePackTiles(pack: OfflinePack, keepUrls: Set<string> = new Set()): Promise<void> {
+  await deleteOrphanTiles(pack.tileUrls, keepUrls);
+}
+
+interface StoredOfflineSites {
+  packId?: string;
+  bbox: [number, number, number, number];
+  sites: Site[];
+  savedAt: string;
+}
+
+function sameBBox(a: [number, number, number, number], b: [number, number, number, number]): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
+}
+
+function readOfflineSnapshots(): StoredOfflineSites[] {
   try {
-    const payload: OfflineSites = { sites, bbox, savedAt: new Date().toISOString() };
-    window.localStorage.setItem(OFFLINE_SITES_KEY, JSON.stringify(payload));
+    const raw = window.localStorage.getItem(OFFLINE_SITES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    // Older builds stored one snapshot object. Keep it working and move to one entry per pack.
+    const list = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? [parsed] : [];
+    const snapshots: StoredOfflineSites[] = [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as Partial<StoredOfflineSites>;
+      if (!Array.isArray(entry.sites)) continue;
+      const bbox = entry.bbox;
+      if (
+        !Array.isArray(bbox) ||
+        bbox.length !== 4 ||
+        bbox.some((value) => typeof value !== 'number' || !Number.isFinite(value))
+      ) {
+        continue;
+      }
+      const sites = entry.sites
+        .map(normalizeSite)
+        .filter((site): site is Site => site !== null)
+        .filter((site) => site.custom === true || site.feeStatus === 'free');
+      if (sites.length === 0) continue;
+      snapshots.push({
+        packId: typeof entry.packId === 'string' ? entry.packId : '',
+        bbox: bbox as [number, number, number, number],
+        sites,
+        savedAt: typeof entry.savedAt === 'string' ? entry.savedAt : '',
+      });
+    }
+    return snapshots;
+  } catch {
+    return [];
+  }
+}
+
+function writeOfflineSnapshots(snapshots: StoredOfflineSites[]): void {
+  try {
+    window.localStorage.setItem(OFFLINE_SITES_KEY, JSON.stringify(snapshots));
   } catch {
     // The tile download still works if the list cannot be stored.
   }
+}
+
+export function saveOfflineSites(
+  sites: Site[],
+  bbox: [number, number, number, number],
+  packId: string,
+): void {
+  const snapshots = readOfflineSnapshots().filter(
+    (item) => item.packId !== packId && !(item.packId === '' && sameBBox(item.bbox, bbox)),
+  );
+  snapshots.unshift({ packId, bbox, sites, savedAt: new Date().toISOString() });
+  writeOfflineSnapshots(snapshots);
+}
+
+export function removeOfflineSites(packId: string, bbox?: [number, number, number, number]): void {
+  const snapshots = readOfflineSnapshots().filter(
+    (item) =>
+      item.packId !== packId &&
+      !(item.packId === '' && bbox && sameBBox(item.bbox, bbox)),
+  );
+  writeOfflineSnapshots(snapshots);
 }
 
 export function clearOfflineSites(): void {
@@ -194,33 +270,11 @@ export function clearOfflineSites(): void {
   }
 }
 
-export function loadOfflineSites(): OfflineSites | null {
-  try {
-    const raw = window.localStorage.getItem(OFFLINE_SITES_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<OfflineSites>;
-    if (!parsed || !Array.isArray(parsed.sites)) return null;
-    const bbox = parsed.bbox;
-    if (
-      !Array.isArray(bbox) ||
-      bbox.length !== 4 ||
-      bbox.some((value) => typeof value !== 'number' || !Number.isFinite(value))
-    ) {
-      return null;
-    }
-    const sites = parsed.sites
-      .map(normalizeSite)
-      .filter((site): site is Site => site !== null)
-      .filter((site) => site.custom === true || site.feeStatus === 'free');
-    if (sites.length === 0) return null;
-    return {
-      bbox: bbox as [number, number, number, number],
-      sites,
-      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
-    };
-  } catch {
-    return null;
-  }
+export function loadOfflineSites(): OfflineSites[] {
+  return readOfflineSnapshots().map((item) => ({
+    ...item,
+    packId: item.packId || '',
+  }));
 }
 
 export async function countCachedTiles(): Promise<number> {

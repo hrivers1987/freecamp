@@ -148,16 +148,27 @@ export default function App() {
     toastKeyRef.current += 1;
     setToast({ text, key: toastKeyRef.current });
   }, []);
+  const savedHydratedRef = useRef(false);
+  const pinsHydratedRef = useRef(false);
+  const storageWarning = 'Phone storage is blocked or full. Changes will be lost when you close the app.';
 
   /* ----------------------------- saved list ----------------------------- */
 
   useEffect(() => {
-    saveSavedSites(saved);
-  }, [saved]);
+    if (!savedHydratedRef.current) {
+      savedHydratedRef.current = true;
+      return;
+    }
+    if (!saveSavedSites(saved)) showToast(storageWarning);
+  }, [saved, showToast, storageWarning]);
 
   useEffect(() => {
-    savePins(pins);
-  }, [pins]);
+    if (!pinsHydratedRef.current) {
+      pinsHydratedRef.current = true;
+      return;
+    }
+    if (!savePins(pins)) showToast(storageWarning);
+  }, [pins, showToast, storageWarning]);
 
   useEffect(() => {
     saveMapLayer(mapLayer);
@@ -184,7 +195,11 @@ export default function App() {
 
   useEffect(() => {
     setOnline(typeof navigator === 'undefined' ? true : navigator.onLine);
-    const goOnline = () => setOnline(true);
+    const goOnline = () => {
+      setOnline(true);
+      // Reconnect: reload the live campsites if the map was showing an offline pack or an error.
+      setReloadKey((value) => value + 1);
+    };
     const goOffline = () => setOnline(false);
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
@@ -219,6 +234,14 @@ export default function App() {
     });
   }, []);
 
+  // The list buttons must turn add mode on, even when add mode was already left on from the map.
+  const startAddPin = useCallback(() => {
+    setAddMode(true);
+    setSelected(null);
+    setPreviewSite(null);
+    setSheetExpanded(false);
+  }, []);
+
   const cancelPendingPin = useCallback(() => setPendingPin(null), []);
 
   const handleMapPick = useCallback((point: LatLng) => {
@@ -232,6 +255,9 @@ export default function App() {
     );
     setSaved((previous) =>
       previous.map((item) => (item.id === site.id ? { ...item, lat: point.lat, lng: point.lng } : item)),
+    );
+    setPreviewSite((previous) =>
+      previous && previous.id === site.id ? { ...previous, lat: point.lat, lng: point.lng } : previous,
     );
     showToast(`Moved ${site.name}`);
   }, [showToast]);
@@ -329,6 +355,7 @@ export default function App() {
       setSites([]);
       setSources([]);
       setLoadedBBox(null);
+      setUsingOfflineData(false);
       return undefined;
     }
 
@@ -353,29 +380,51 @@ export default function App() {
             setSites([]);
             setSources([]);
             setLoadedBBox(null);
+            setUsingOfflineData(false);
             return;
           }
-          // No connection, or the server could not be reached: use the offline pack if there is one.
+          // No connection, or the server could not be reached: use every saved offline pack that overlaps this view.
           const offlineData = loadOfflineSites();
-          const packOverlapsView = Boolean(
-            offlineData &&
-              bbox.w <= offlineData.bbox[2] &&
-              bbox.e >= offlineData.bbox[0] &&
-              bbox.s <= offlineData.bbox[3] &&
-              bbox.n >= offlineData.bbox[1],
+          const overlapping = offlineData.filter(
+            (snapshot) =>
+              bbox.w <= snapshot.bbox[2] &&
+              bbox.e >= snapshot.bbox[0] &&
+              bbox.s <= snapshot.bbox[3] &&
+              bbox.n >= snapshot.bbox[1],
           );
-          if (offlineData && packOverlapsView) {
-            const inView = offlineData.sites.filter(
-              (site) =>
-                isFreeListed(site) &&
-                site.lat >= bbox.s &&
-                site.lat <= bbox.n &&
-                site.lng >= bbox.w &&
-                site.lng <= bbox.e,
+          if (overlapping.length > 0) {
+            const byId = new Map<string, Site>();
+            for (const snapshot of overlapping) {
+              for (const site of snapshot.sites) {
+                if (
+                  !isFreeListed(site) ||
+                  site.lat < bbox.s ||
+                  site.lat > bbox.n ||
+                  site.lng < bbox.w ||
+                  site.lng > bbox.e
+                ) {
+                  continue;
+                }
+                if (!byId.has(site.id)) byId.set(site.id, site);
+              }
+            }
+            const mergedBBox = overlapping.reduce(
+              (acc, snapshot) => ({
+                w: Math.min(acc.w, snapshot.bbox[0]),
+                s: Math.min(acc.s, snapshot.bbox[1]),
+                e: Math.max(acc.e, snapshot.bbox[2]),
+                n: Math.max(acc.n, snapshot.bbox[3]),
+              }),
+              {
+                w: overlapping[0].bbox[0],
+                s: overlapping[0].bbox[1],
+                e: overlapping[0].bbox[2],
+                n: overlapping[0].bbox[3],
+              },
             );
-            setSites(inView);
+            setSites([...byId.values()]);
             setSources([]);
-            setLoadedBBox({ w: offlineData.bbox[0], s: offlineData.bbox[1], e: offlineData.bbox[2], n: offlineData.bbox[3] });
+            setLoadedBBox(mergedBBox);
             setStatus('ready');
             setError('');
             setUsingOfflineData(true);
@@ -386,6 +435,7 @@ export default function App() {
           setSites([]);
           setSources([]);
           setLoadedBBox(null);
+          setUsingOfflineData(false);
         });
     }, 300);
 
@@ -435,6 +485,9 @@ export default function App() {
 
   const nearMe = useCallback(() => {
     if (geoBusy) return;
+    // Tapping Near me leaves add mode and the pin preview, even if location is slow or refused.
+    setAddMode(false);
+    setPreviewSite(null);
     if (!('geolocation' in navigator)) {
       showToast('This browser cannot share your location. Search for a place instead.');
       return;
@@ -546,8 +599,9 @@ export default function App() {
       setSelected(site);
       const isLoaded = sites.some((item) => item.id === site.id);
       if (!isLoaded) {
-        setAreaLabel(`Near ${site.name}`);
-        setSearchMarker({ lat: site.lat, lng: site.lng, label: site.name });
+        setAreaLabel(site.custom ? 'Near your pin' : `Near ${site.name}`);
+        // Your own pin already has a pin on the map. Do not put a search dot under it.
+        setSearchMarker(site.custom ? null : { lat: site.lat, lng: site.lng, label: site.name });
       }
       mapRef.current?.flyToSite(site);
     },
@@ -564,6 +618,8 @@ export default function App() {
     setPreviewSite(null);
     setSelected(site);
   }, []);
+
+  const closePreview = useCallback(() => setPreviewSite(null), []);
 
   const changeTab = useCallback(
     (next: PanelTab) => {
@@ -602,6 +658,7 @@ export default function App() {
         setOfflineOpen(true);
       }}
       onMapPick={handleMapPick}
+      onMapClick={closePreview}
       onSelectSite={openFromMap}
       onMovePin={movePin}
       onBoundsChange={handleBoundsChange}
@@ -623,7 +680,7 @@ export default function App() {
     savedSites: saved,
     savedIds,
     pins,
-    onAddPin: toggleAddMode,
+    onAddPin: startAddPin,
     sortBy,
     onSortChange: setSortBy,
     selectedId,
@@ -643,16 +700,62 @@ export default function App() {
   };
 
   const showMapMessage = status === 'needs-zoom' || (status === 'error' && sites.length === 0);
+  const modalOpen = Boolean(selectedForPanel || pendingPin || editingPin || offlineOpen);
+  const showFirstTip = showTip && !selectedForPanel && !sheetExpanded && !previewSite && !offlineOpen && !pendingPin && !editingPin;
+  const offlineText = online
+    ? 'Offline map in use. Saved sites and your pins still work.'
+    : 'Offline. Saved sites and your pins still work.';
 
   return (
     <>
-      {isMobile ? (
-        <div className={`app app--mobile${previewSite ? ' app--previewing' : ''}`}>
-          <main className="map-pane">
-            {mapElement}
-            <div className="mobile-top">
-              <div className="mobile-top__card">
-                <Brand compact />
+      <div className="app-root" inert={modalOpen || undefined} aria-hidden={modalOpen || undefined}>
+        {isMobile ? (
+          <div
+            className={`app app--mobile${previewSite ? ' app--previewing' : ''}${showFirstTip ? ' app--tipping' : ''}${sheetExpanded ? ' app--sheet-expanded' : ''}`}
+          >
+            <main className="map-pane">
+              {mapElement}
+              <div className="mobile-top">
+                <div className="mobile-top__card">
+                  <Brand compact />
+                  <SearchBar
+                    onPickPlace={pickPlace}
+                    onPickCoordinates={pickCoordinates}
+                    onNearMe={nearMe}
+                    geoBusy={geoBusy}
+                    offline={!online}
+                  />
+                </div>
+                <CoveragePill label={areaLabel} status={status} loadedBBox={loadedBBox} />
+                {(!online || usingOfflineData) && !selectedForPanel && (
+                  <div className="offline-badge offline-badge--mobile" role="status">
+                    {offlineText}
+                  </div>
+                )}
+              </div>
+              {showMapMessage && (
+                <MapMessage
+                  kind={status === 'needs-zoom' ? 'needs-zoom' : 'error'}
+                  error={error}
+                  onZoomIn={zoomIn}
+                  onRetry={retryLoad}
+                />
+              )}
+            </main>
+
+            <ResultsPanel
+              {...resultsPanelProps}
+              mode="sheet"
+              sheetExpanded={sheetExpanded}
+              hidden={Boolean(selectedForPanel)}
+              onToggleSheet={toggleSheet}
+            />
+          </div>
+        ) : (
+          <div className={`app app--desktop${previewSite ? ' app--previewing' : ''}`}>
+            <aside className="sidebar" aria-label="Search and campsite list">
+              <div className="sidebar-head">
+                <Brand />
                 <SearchBar
                   onPickPlace={pickPlace}
                   onPickCoordinates={pickCoordinates}
@@ -661,66 +764,34 @@ export default function App() {
                   offline={!online}
                 />
               </div>
+              <ResultsPanel
+                {...resultsPanelProps}
+                mode="sidebar"
+                sheetExpanded={false}
+                onToggleSheet={toggleSheet}
+              />
+            </aside>
+            <main className="map-pane">
+              {mapElement}
               <CoveragePill label={areaLabel} status={status} loadedBBox={loadedBBox} />
-            </div>
-            {showMapMessage && (
-              <MapMessage
-                kind={status === 'needs-zoom' ? 'needs-zoom' : 'error'}
-                error={error}
-                onZoomIn={zoomIn}
-                onRetry={retryLoad}
-              />
-            )}
-          </main>
-
-          {!selectedForPanel && (
-            <ResultsPanel
-              {...resultsPanelProps}
-              mode="sheet"
-              sheetExpanded={sheetExpanded}
-              onToggleSheet={toggleSheet}
-            />
-          )}
-        </div>
-      ) : (
-        <div className={`app app--desktop${previewSite ? ' app--previewing' : ''}`}>
-          <aside className="sidebar" aria-label="Search and campsite list">
-            <div className="sidebar-head">
-              <Brand />
-              <SearchBar
-                onPickPlace={pickPlace}
-                onPickCoordinates={pickCoordinates}
-                onNearMe={nearMe}
-                geoBusy={geoBusy}
-                offline={!online}
-              />
-            </div>
-            <ResultsPanel
-              {...resultsPanelProps}
-              mode="sidebar"
-              sheetExpanded={false}
-              onToggleSheet={toggleSheet}
-            />
-          </aside>
-          <main className="map-pane">
-            {mapElement}
-            <CoveragePill label={areaLabel} status={status} loadedBBox={loadedBBox} />
-            {showMapMessage && (
-              <MapMessage
-                kind={status === 'needs-zoom' ? 'needs-zoom' : 'error'}
-                error={error}
-                onZoomIn={zoomIn}
-                onRetry={retryLoad}
-              />
-            )}
-          </main>
-        </div>
-      )}
+              {showMapMessage && (
+                <MapMessage
+                  kind={status === 'needs-zoom' ? 'needs-zoom' : 'error'}
+                  error={error}
+                  onZoomIn={zoomIn}
+                  onRetry={retryLoad}
+                />
+              )}
+            </main>
+          </div>
+        )}
+      </div>
 
       {selectedForPanel && (
         <DetailsPanel
           site={selectedForPanel}
           saved={savedIds.has(selectedForPanel.id)}
+          inert={Boolean(pendingPin || editingPin)}
           onClose={closeDetails}
           onToggleSave={toggleSave}
           onDeletePin={deletePin}
@@ -735,7 +806,7 @@ export default function App() {
           userLocation={userLocation}
           onSave={toggleSave}
           onDetails={openDetailsFromPreview}
-          onClose={() => setPreviewSite(null)}
+          onClose={closePreview}
         />
       )}
 
@@ -760,14 +831,16 @@ export default function App() {
           bbox={bbox}
           zoom={viewCenterRef.current.zoom}
           layer={mapLayer}
-          sites={sites}
+          sites={status === 'ready' ? sites : []}
+          sitesLoading={status === 'loading'}
           areaLabel={areaLabel}
           online={online}
           onClose={() => setOfflineOpen(false)}
+          onAllPacksRemoved={() => setReloadKey((value) => value + 1)}
         />
       )}
 
-      {showTip && !selectedForPanel && !sheetExpanded && !previewSite && !offlineOpen && !pendingPin && !editingPin && (
+      {showFirstTip && (
         <div className="first-tip" role="status">
           <p>
             Tap a pin for details. Use the buttons on the map to change the map type, add your own campsite,
@@ -779,14 +852,19 @@ export default function App() {
         </div>
       )}
 
-      {(!online || usingOfflineData) && !selectedForPanel && (
-        <div className="offline-badge" role="status">
-          {online ? 'Offline map in use. Saved sites and your pins still work.' : 'Offline. Saved sites and your pins still work.'}
+      {!isMobile && (!online || usingOfflineData) && !selectedForPanel && (
+        <div className="offline-badge offline-badge--desktop" role="status">
+          {offlineText}
         </div>
       )}
 
       {toast && (
-        <div className="toast" role="status" aria-live="polite" data-key={toast.key}>
+        <div
+          className={`toast${isMobile ? ' toast--mobile' : ''}${sheetExpanded ? ' toast--expanded' : ''}${previewSite ? ' toast--preview' : ''}`}
+          role="status"
+          aria-live="polite"
+          data-key={toast.key}
+        >
           {toast.text}
         </div>
       )}
