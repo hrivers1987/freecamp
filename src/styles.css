@@ -2864,7 +2864,7 @@ a {
     align-self: flex-start;
     transform: none;
     max-width: 100%;
-    margin-top: 6px;
+    margin-top: 0;
     padding: 6px 11px;
     border-radius: 12px;
     box-shadow: 0 4px 12px rgba(20, 40, 30, 0.16);
@@ -2978,12 +2978,16 @@ a {
   .app--mobile .map-tools {
     flex-direction: row;
     align-items: center;
-    bottom: calc(var(--sheet-h, 180px) + 24px);
+    bottom: calc(var(--sheet-h, 180px) + 21px);
     gap: 5px;
   }
 
+  .app--mobile .map-tools .layer-switch {
+    padding: 1px;
+  }
+
   .app--mobile .map-add-btn {
-    bottom: calc(var(--sheet-h, 180px) + 24px);
+    bottom: calc(var(--sheet-h, 180px) + 21px);
     padding: 0 9px;
     font-size: 0.8rem;
   }
@@ -3004,6 +3008,42 @@ a {
 
   .app--mobile .leaflet-right .leaflet-control-zoom {
     display: none;
+  }
+
+  /* Keep the offline pill in the brand row so it does not cover the map controls. */
+  .mobile-top__card .offline-badge--mobile {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    max-width: calc(100% - 190px);
+    margin: 0;
+    padding: 4px 9px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The offline pill already explains it in landscape. */
+  .search-offline-note {
+    display: none;
+  }
+}
+
+@media (max-height: 340px) and (max-width: 899px) {
+  /* Very short landscape phones: drop the brand row and keep the offline note inside the search box. */
+  .brand--compact {
+    display: none;
+  }
+
+  .mobile-top__card .offline-badge--mobile {
+    display: none;
+  }
+
+  .search-offline-note {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.78rem;
   }
 }
 

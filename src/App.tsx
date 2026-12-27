@@ -725,13 +725,13 @@ export default function App() {
                     geoBusy={geoBusy}
                     offline={!online}
                   />
+                  {(!online || usingOfflineData) && !selectedForPanel && (
+                    <div className="offline-badge offline-badge--mobile" role="status">
+                      {offlineText}
+                    </div>
+                  )}
                 </div>
                 <CoveragePill label={areaLabel} status={status} loadedBBox={loadedBBox} />
-                {(!online || usingOfflineData) && !selectedForPanel && (
-                  <div className="offline-badge offline-badge--mobile" role="status">
-                    {offlineText}
-                  </div>
-                )}
               </div>
               {showMapMessage && (
                 <MapMessage
