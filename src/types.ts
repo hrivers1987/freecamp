@@ -21,6 +21,7 @@ export interface Site {
   name: string;
   lat: number;
   lng: number;
+  elevationFt?: number;
   landType: LandType;
   landLabel: string;
   agency: string;

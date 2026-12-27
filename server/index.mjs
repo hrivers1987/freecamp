@@ -137,12 +137,45 @@ function getCached(key) {
   }
   return entry.value;
 }
-function setCached(key, value, ttlMs) {
-  cache.set(key, { value, expires: Date.now() + ttlMs });
+// Area results are cached under a rounded bbox key. Only reuse one when its
+// stored bbox fully covers the new request, so a larger view never gets a
+// smaller view's site list.
+function getCachedArea(key, bbox) {
+  const entry = cache.get(key);
+  if (!entry || !entry.bbox) return null;
+  if (entry.expires < Date.now()) {
+    cache.delete(key);
+    return null;
+  }
+  const stored = entry.bbox;
+  const pad = 1e-6;
+  if (
+    bbox.w >= stored.w - pad &&
+    bbox.e <= stored.e + pad &&
+    bbox.s >= stored.s - pad &&
+    bbox.n <= stored.n + pad
+  ) {
+    return entry.value;
+  }
+  return null;
+}
+function setCached(key, value, ttlMs, bbox) {
+  cache.delete(key);
+  cache.set(key, { value, expires: Date.now() + ttlMs, bbox });
   if (cache.size > 240) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }
+}
+
+// A price of zero ("$0", "$0.00") still means free. Only a positive amount
+// counts as a fee.
+function hasPositiveDollar(text) {
+  const matches = String(text || '').matchAll(/\$\s*(\d[\d,]*(?:\.\d+)?)/g);
+  for (const match of matches) {
+    if (Number(match[1].replace(/,/g, '')) > 0) return true;
+  }
+  return false;
 }
 
 async function fetchJson(url, options = {}, timeoutMs = 28000) {
@@ -361,6 +394,9 @@ function mapOsmElement(element, fetchedAt) {
   // information to choose a campsite, so only keep named places from OSM.
   const numericName = /^[\d\s#.,/–-]+$/.test(rawName);
   if (!rawName || numericName) return null;
+  // Generic labels such as "Dispersed Site 3" are numbered pitches without a
+  // name or any details, so they are no help when choosing where to camp.
+  if (/^(?:dispersed\s+)?(?:camp(?:ing)?\s+)?sites?\s*#?\d+$/i.test(rawName)) return null;
 
   const campType = campTypeFromTags(tags, rawName, rawDescription);
   // Developed campgrounds with no fee tag in OSM are often private or paid.
@@ -459,7 +495,13 @@ const USFS_WHERE =
 
 function usfsCampType(siteType, name, description) {
   const type = String(siteType || '').toUpperCase();
+  const nameText = String(name || '').toLowerCase();
   const text = `${name} ${description}`.toLowerCase();
+  // The name decides first. A campground page that mentions nearby dispersed
+  // camping is still a campground, and a "Dispersed Camping Area" named as a
+  // camping area is dispersed camping.
+  if (/\bdispersed\b/.test(nameText)) return 'dispersed';
+  if (/campground/.test(nameText)) return 'campground';
   if (/dispersed/.test(text)) return 'dispersed';
   if (type === 'CAMPING AREA') return 'primitive';
   return 'campground';
@@ -515,7 +557,7 @@ async function fetchUsfs(bbox, fetchedAt) {
     if (lng < w - 0.05 || lng > e + 0.05 || lat < s - 0.05 || lat > n + 0.05) continue;
 
     const feeTextRaw = cleanHtml(props.fee_description, { maxLength: 800 });
-    const hasDollar = /\$\s*\d/.test(feeTextRaw);
+    const hasDollar = hasPositiveDollar(feeTextRaw);
     const freeText =
       /(no\s+fees?\b|no\s+fee\b|\bfree\b)/i.test(feeTextRaw) && !hasDollar;
     const feeFlag = String(props.fee_charged ?? '').trim().toUpperCase();
@@ -613,7 +655,10 @@ const BLM_FIELDS = [
 ].join(',');
 
 function blmCampType(facilityType, name, description) {
+  const nameText = String(name || '').toLowerCase();
   const text = `${name} ${description}`.toLowerCase();
+  if (/\bdispersed\b/.test(nameText)) return 'dispersed';
+  if (/campground/.test(nameText)) return 'campground';
   if (/dispersed/.test(text)) return 'dispersed';
   if (/primitive|undeveloped/.test(text)) return 'primitive';
   return 'campground';
@@ -649,14 +694,16 @@ async function fetchBlm(bbox, fetchedAt) {
     const rawName = cleanHtml(props.FacilityName, { maxLength: 180 });
     if (!rawName) continue;
     const feeTextRaw = cleanHtml(props.FacilityUseFeeDescription, { maxLength: 1000 });
-    const hasDollar = /\$\s*\d/.test(feeTextRaw);
+    const hasDollar = hasPositiveDollar(feeTextRaw);
     const freeText = /(no\s+fees?\b|no\s+fee\b|\bfree\b)/i.test(feeTextRaw) && !hasDollar;
+    // BLM writes "None" or "N/A" in the use-fee field for a site with no fee.
+    const feeNone = /^(none|n\/?a|no fee)$/i.test(feeTextRaw) && !hasDollar;
     const looksPaid =
       hasDollar ||
-      (/\b(fee|fees|rate|rates|permit)\b/i.test(feeTextRaw) && !freeText) ||
+      (/\b(fee|fees|rate|rates|permit)\b/i.test(feeTextRaw) && !freeText && !feeNone) ||
       /\bper night\b/i.test(feeTextRaw);
     if (looksPaid) continue;
-    if (feeTextRaw && !freeText && !/^(none|n\/?a)$/i.test(feeTextRaw)) {
+    if (feeTextRaw && !freeText && !feeNone) {
       // Unknown non-empty fee text that does not clearly say "free" or "no fee".
       continue;
     }
@@ -690,8 +737,8 @@ async function fetchBlm(bbox, fetchedAt) {
       agency: 'Bureau of Land Management (BLM)',
       campType,
       campLabel: CAMP_LABELS[campType],
-      feeStatus: freeText ? 'free' : 'not_listed',
-      feeText: feeDisplayText(feeTextRaw, freeText, 'Fee not listed in source'),
+      feeStatus: freeText || feeNone ? 'free' : 'not_listed',
+      feeText: feeNone ? 'No fee (per BLM)' : feeDisplayText(feeTextRaw, freeText, 'Fee not listed in source'),
       description,
       accessNotes: uniq(accessNotes),
       amenities: uniq(amenities),
@@ -764,7 +811,7 @@ async function fetchUsfsDispersed(bbox, fetchedAt) {
     if (/\bday[- ]use only\b|\bno overnight (camping|parking)\b/i.test(combinedText)) continue;
 
     const feeRaw = cleanHtml(props.feedescription, { maxLength: 800 });
-    const hasDollar = /\$\s*\d/.test(feeRaw);
+    const hasDollar = hasPositiveDollar(feeRaw);
     const freeText = /(no\s+fees?\b|no\s+cost\b|\bfree\b)/i.test(feeRaw) && !hasDollar;
     const looksPaid = hasDollar || (/\b(fee|fees|rate|rates|permit)\b/i.test(feeRaw) && !freeText) || /\bper night\b/i.test(feeRaw);
     if (looksPaid) continue;
@@ -846,6 +893,19 @@ function azAgencyInfo(raw) {
   return { agency: titleCaseWords(value) || 'Arizona public land agency', landType: 'other_public' };
 }
 
+const AZ_CAMP_NAME_RE = /\b(campgrounds?|camp\s+areas?|campsites?|camping|dispersed|group\s+(?:sites?|camps?)|14[- ]day|recreation\s+(?:area|site))\b/i;
+const AZ_CAMP_FACILITY_RE = /\b(campgrounds?|camp\s+areas?|campsites?|camping|dispersed|group\s+(?:sites?|camps?)|14[- ]day)\b/i;
+const AZ_DAY_USE_RE = /\b(fairgrounds?|staging\s+area|boat\s+(?:launch|ramp)|spectator\s+area|day[- ]use|picnic|trailhead|park)\b/i;
+
+function azRowIsCampsite(name, parkType) {
+  const text = String(name || '');
+  if (AZ_CAMP_FACILITY_RE.test(text)) return true;
+  // "Recreation area" and "recreation site" count only when the row is not a
+  // day-use place or a city/county park.
+  if (AZ_CAMP_NAME_RE.test(text) && !AZ_DAY_USE_RE.test(text)) return true;
+  return false;
+}
+
 async function fetchAzParks(bbox, fetchedAt) {
   const { w, s, e, n } = bbox;
   const features = await arcgisQuery(AZ_PARKS_URL, {
@@ -872,6 +932,10 @@ async function fetchAzParks(bbox, fetchedAt) {
     if (!rawName) continue;
     // Park-level rows name a whole forest or region and have no single campsite.
     if (/^[A-Z0-9 .'-]+ NATIONAL FOREST$/.test(rawName)) continue;
+    // This statewide layer also carries day-use places (boat launches,
+    // staging areas, fairgrounds, city parks). Keep only rows that name a
+    // place to camp, so a boat ramp is never offered as a campsite.
+    if (!azRowIsCampsite(rawName, props.PARKTYPE)) continue;
     const { agency, landType } = azAgencyInfo(props.MANAGENCY);
     const parkType = cleanHtml(props.PARKTYPE, { maxLength: 80 });
     const comments = cleanHtml(props.COMMENTS, { maxLength: 1600 });
@@ -1060,12 +1124,47 @@ function distanceMeters(a, b) {
   return 6371000 * 2 * Math.asin(Math.sqrt(h));
 }
 
+function stripStayDays(name) {
+  return String(name || '').replace(/\b14\s*day\b/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// One-letter spelling differences ("Scaddan" vs "Scaddon") still name the same
+// wash. Allow a single substitution, insertion or deletion.
+function oneLetterApart(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    let diff = 0;
+    for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) diff += 1;
+    return diff === 1;
+  }
+  const longer = a.length > b.length ? a : b;
+  const shorter = a.length > b.length ? b : a;
+  let i = 0;
+  let j = 0;
+  let skipped = false;
+  while (i < longer.length && j < shorter.length) {
+    if (longer[i] === shorter[j]) {
+      i += 1;
+      j += 1;
+    } else if (skipped) {
+      return false;
+    } else {
+      skipped = true;
+      i += 1;
+    }
+  }
+  return true;
+}
+
 function namesMatch(a, b) {
   const left = a._normName;
   const right = b._normName;
   if (!left || !right) return false;
   if (left === right) return true;
   if (left.length >= 4 && right.length >= 4 && (left.includes(right) || right.includes(left))) return true;
+  const leftBase = stripStayDays(left);
+  const rightBase = stripStayDays(right);
+  if (leftBase.length >= 8 && rightBase.length >= 8 && oneLetterApart(leftBase, rightBase)) return true;
   return false;
 }
 
@@ -1078,6 +1177,9 @@ function mergeSitePair(base, incoming) {
   return {
     ...base,
     name,
+    _altNames: uniq([...(base._altNames || [base.name]), incoming.name]),
+    campType:
+      base.campType === 'dispersed' || incoming.campType === 'dispersed' ? 'dispersed' : base.campType,
     description: base.description || incoming.description,
     accessNotes: uniq([...base.accessNotes, ...incoming.accessNotes]),
     amenities: uniq([...base.amenities, ...incoming.amenities]),
@@ -1104,10 +1206,16 @@ function mergeSites(osmSites, agencySites, otherSites = []) {
       const distance = distanceMeters(existing, site);
       const exactName =
         Boolean(site._normName) && site._normName === existing._normName && site._normName.length >= 4;
-      // Exact name matches may sit a few hundred metres apart between agencies;
-      // looser name matches must be close together.
-      if (distance > (exactName ? 800 : 220)) continue;
       if (!namesMatch(existing, site)) continue;
+      const leftBase = stripStayDays(existing._normName || '');
+      const rightBase = stripStayDays(site._normName || '');
+      const nearSpelling =
+        !exactName && leftBase.length >= 8 && rightBase.length >= 8 && oneLetterApart(leftBase, rightBase);
+      // Exact name matches may sit up to a mile and a half apart between
+      // sources (a 14-day area covers miles of desert). Near spellings may sit
+      // a bit further apart. Loose matches must be close together.
+      const limit = exactName ? 1500 : nearSpelling ? 2500 : 220;
+      if (distance > limit) continue;
       if (distance < bestDistance) {
         bestDistance = distance;
         bestIndex = i;
@@ -1124,9 +1232,37 @@ function mergeSites(osmSites, agencySites, otherSites = []) {
 }
 
 const PAID_TEXT_RE =
-  /\$\s*\d|\bpaid\b|\bfee\s+(?:is\s+)?(?:required|charged)\b|\bfees\s+(?:are\s+)?(?:required|charged)\b|\bcharges?\s+(?:a\s+)?fee\b|\bper night\b|\bnightly\b/i;
+  /\$\s*[1-9]|\$\s*0*\.\d*[1-9]|\bpaid\b|\bfee\s+(?:is\s+)?(?:required|charged)\b|\bfees\s+(?:are\s+)?(?:required|charged)\b|\bcharges?\s+(?:a\s+)?fee\b|\bper night\b|\bnightly\b/i;
 const FREE_PHRASE_RE =
   /\b(?:no|without)\s+fees?\b|\bno\s+fee\s+(?:is\s+)?(?:required|charged)\b|\bfee[- ]free\b|\bfree\b|\bno\s+cost\b|\bno\s+charge\b/gi;
+
+// Agency names often arrive in ALL CAPS with shorthand like "DISP." or the
+// typo "DIDP". Make them read like place names for the camper.
+function tidySiteName(rawName) {
+  let name = cleanSpaces(rawName);
+  if (/[a-z]/.test(name)) return name;
+  name = name
+    .replace(/\bDIDP\.?\b/gi, 'Dispersed')
+    .replace(/\bDISP\.?\b/gi, 'Dispersed');
+  return titleCaseWords(name)
+    .replace(/\bFr\b/g, 'FR')
+    .replace(/\bFdr(\d)/g, 'FDR$1')
+    .replace(/(\d)([a-z])\b/g, (_match, digit, letter) => `${digit}${letter.toUpperCase()}`);
+}
+
+// A merged site takes its name from one source and its type from another.
+// The final name is the clearest signal, so set the type from it once more.
+function refineCampType(site) {
+  site.name = tidySiteName(site.name);
+  const name = String(site.name || '').toLowerCase();
+  // Any source name can say what kind of place this is, even when a different
+  // source supplied the displayed name.
+  const allNames = [name, ...(site._altNames || []).map((value) => String(value).toLowerCase())].join(' ');
+  if (/\bdispersed\b/.test(allNames) || /\b14[- ]day\b/.test(allNames)) site.campType = 'dispersed';
+  else if (/\bcampgrounds?\b/.test(name)) site.campType = 'campground';
+  site.campLabel = CAMP_LABELS[site.campType] || CAMP_LABELS.other;
+  return site;
+}
 
 // Last check before a site is sent to the app: it must be listed as free and
 // nothing in its text may point to a price or a required fee.
@@ -1145,9 +1281,10 @@ function isFreeSite(site) {
 }
 
 function publicSite(site) {
-  const { _normName, _exactName, ...rest } = site;
+  const { _normName, _exactName, _altNames, ...rest } = site;
   void _normName;
   void _exactName;
+  void _altNames;
   return rest;
 }
 
@@ -1177,6 +1314,52 @@ async function settleSource(label, task) {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Elevation                                                           */
+/* ------------------------------------------------------------------ */
+
+const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
+const elevationCache = new Map();
+const METERS_TO_FEET = 3.28084;
+
+// Add elevation in feet to each site. Open-Meteo takes up to 100 points per
+// call. A failed lookup leaves the field empty and never blocks the list.
+async function addElevations(sites) {
+  const pending = new Map();
+  for (const site of sites) {
+    if (site.custom) continue;
+    const key = `${site.lat.toFixed(4)},${site.lng.toFixed(4)}`;
+    const cached = elevationCache.get(key);
+    if (cached !== undefined) {
+      site.elevationFt = cached;
+      continue;
+    }
+    if (!pending.has(key)) pending.set(key, []);
+    pending.get(key).push(site);
+  }
+  const keys = [...pending.keys()];
+  for (let start = 0; start < keys.length; start += 100) {
+    const chunk = keys.slice(start, start + 100);
+    try {
+      const target = new URL(ELEVATION_URL);
+      target.searchParams.set('latitude', chunk.map((key) => key.split(',')[0]).join(','));
+      target.searchParams.set('longitude', chunk.map((key) => key.split(',')[1]).join(','));
+      const data = await fetchJson(target, { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT } }, 8000);
+      const values = Array.isArray(data?.elevation) ? data.elevation : [];
+      chunk.forEach((key, index) => {
+        const meters = Number(values[index]);
+        if (!Number.isFinite(meters)) return;
+        const feet = Math.round(meters * METERS_TO_FEET);
+        elevationCache.set(key, feet);
+        for (const site of pending.get(key) || []) site.elevationFt = feet;
+      });
+    } catch (error) {
+      console.warn('[freecamp] Elevation lookup failed:', error?.message || error);
+      return;
+    }
+  }
+}
+
 async function buildSitesResponse(bbox) {
   const fetchedAt = new Date().toISOString();
   const { w, s, e, n } = bbox;
@@ -1188,54 +1371,54 @@ async function buildSitesResponse(bbox) {
   const azKey = `az:${keyBase}`;
   const fedKey = `fed:${keyBase}`;
 
-  const cachedOsm = getCached(osmKey);
-  const cachedUsfs = getCached(usfsKey);
-  const cachedUsfsDis = getCached(usfsDisKey);
-  const cachedBlm = getCached(blmKey);
-  const cachedAz = getCached(azKey);
-  const cachedFed = getCached(fedKey);
+  const cachedOsm = getCachedArea(osmKey, bbox);
+  const cachedUsfs = getCachedArea(usfsKey, bbox);
+  const cachedUsfsDis = getCachedArea(usfsDisKey, bbox);
+  const cachedBlm = getCachedArea(blmKey, bbox);
+  const cachedAz = getCachedArea(azKey, bbox);
+  const cachedFed = getCachedArea(fedKey, bbox);
 
   const [osmResult, usfsResult, usfsDisResult, blmResult, azResult, fedResult] = await Promise.all([
     cachedOsm
       ? Promise.resolve({ ok: true, ...cachedOsm })
       : settleSource('OpenStreetMap', async () => {
           const result = await fetchOsm(bbox, fetchedAt);
-          setCached(osmKey, result, 10 * 60 * 1000);
+          setCached(osmKey, result, 10 * 60 * 1000, bbox);
           return result;
         }),
     cachedUsfs
       ? Promise.resolve({ ok: true, ...cachedUsfs })
       : settleSource('USFS', async () => {
           const result = await fetchUsfs(bbox, fetchedAt);
-          setCached(usfsKey, result, 15 * 60 * 1000);
+          setCached(usfsKey, result, 15 * 60 * 1000, bbox);
           return result;
         }),
     cachedUsfsDis
       ? Promise.resolve({ ok: true, ...cachedUsfsDis })
       : settleSource('USFS dispersed camping', async () => {
           const result = await fetchUsfsDispersed(bbox, fetchedAt);
-          setCached(usfsDisKey, result, 15 * 60 * 1000);
+          setCached(usfsDisKey, result, 15 * 60 * 1000, bbox);
           return result;
         }),
     cachedBlm
       ? Promise.resolve({ ok: true, ...cachedBlm })
       : settleSource('BLM', async () => {
           const result = await fetchBlm(bbox, fetchedAt);
-          setCached(blmKey, result, 15 * 60 * 1000);
+          setCached(blmKey, result, 15 * 60 * 1000, bbox);
           return result;
         }),
     cachedAz
       ? Promise.resolve({ ok: true, ...cachedAz })
       : settleSource('Arizona Parks & Trails', async () => {
           const result = await fetchAzParks(bbox, fetchedAt);
-          setCached(azKey, result, 15 * 60 * 1000);
+          setCached(azKey, result, 15 * 60 * 1000, bbox);
           return result;
         }),
     cachedFed
       ? Promise.resolve({ ok: true, ...cachedFed })
       : settleSource('Recreation.gov federal campgrounds', async () => {
           const result = await fetchFedFree(bbox, fetchedAt);
-          setCached(fedKey, result, 15 * 60 * 1000);
+          setCached(fedKey, result, 15 * 60 * 1000, bbox);
           return result;
         }),
   ]);
@@ -1250,13 +1433,25 @@ async function buildSitesResponse(bbox) {
 
   const osmSites = osmResult.sites.map((site) => ({ ...site, fetchedAt }));
   const agencySites = [...usfsSites, ...blmResult.sites].map((site) => ({ ...site, fetchedAt }));
-  const otherSites = [...azResult.sites, ...fedResult.sites].map((site) => ({ ...site, fetchedAt }));
+  // Arizona's statewide layer repeats USFS and BLM campgrounds, often pinned to
+  // the nearest town instead of the campground. When a federal source already
+  // lists the same name, keep the federal record and drop the state copy.
+  const federalNames = new Set(
+    agencySites.map((site) => site._normName).filter((name) => name && name.length >= 4),
+  );
+  const azSites = azResult.sites.filter(
+    (site) => !(site._normName && site._normName.length >= 4 && federalNames.has(site._normName)),
+  );
+  const otherSites = [...azSites, ...fedResult.sites].map((site) => ({ ...site, fetchedAt }));
   // Freecamp only shows free campsites. Anything with a fee or without a free
   // listing is removed here, before the app or the user sees it.
   const merged = mergeSites(osmSites, agencySites, otherSites)
     .filter(isFreeSite)
-    .map(publicSite);
-  merged.sort((a, b) => a.name.localeCompare(b.name));
+    .map(refineCampType);
+  await addElevations(merged);
+  const publicMerged = merged.map(publicSite);
+  publicMerged.sort((a, b) => a.name.localeCompare(b.name));
+  const finalSites = publicMerged;
 
   const sources = [
     {
@@ -1301,7 +1496,7 @@ async function buildSitesResponse(bbox) {
     },
   ];
 
-  return { sites: merged, sources, bbox: [w, s, e, n], fetchedAt };
+  return { sites: finalSites, sources, bbox: [w, s, e, n], fetchedAt };
 }
 
 function geocodeQuery(raw) {

@@ -5,6 +5,7 @@ import {
   LAND_SHORT,
   distanceMiles,
   formatCoords,
+  formatElevation,
   formatMiles,
 } from '../lib/format';
 import { HeartIcon, MapPinIcon } from './Icons';
@@ -55,6 +56,9 @@ export function SiteCard({ site, selected, saved, userLocation, onOpen, onToggle
           <MapPinIcon size={14} />
           {isUnnamed ? formatCoords(site.lat, site.lng, 3) : formatCoords(site.lat, site.lng, 3)}
           {miles !== null && <span className="site-card__distance"> · {formatMiles(miles)}</span>}
+          {typeof site.elevationFt === 'number' && (
+            <span className="site-card__distance"> · {formatElevation(site.elevationFt)}</span>
+          )}
         </span>
       </button>
       <button

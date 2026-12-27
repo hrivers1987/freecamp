@@ -123,6 +123,10 @@ export function distanceMiles(a: LatLng, b: LatLng): number {
   return 3958.7613 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+export function formatElevation(feet: number): string {
+  return `${Math.round(feet).toLocaleString('en-US')} ft`;
+}
+
 export function formatMiles(miles: number): string {
   if (miles < 0.1) return '<0.1 mi';
   if (miles < 10) return `${miles.toFixed(1)} mi`;

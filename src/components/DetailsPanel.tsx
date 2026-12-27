@@ -7,6 +7,7 @@ import {
   LAND_SHORT,
   directionsUrl,
   formatCoords,
+  formatElevation,
   formatFetchedDate,
   hostname,
   sourceLabel,
@@ -205,6 +206,12 @@ export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin, 
               <dt>Fee</dt>
               <dd>{isCustom ? 'Not listed' : site.feeText}</dd>
             </div>
+            {typeof site.elevationFt === 'number' && (
+              <div className="fact">
+                <dt>Elevation</dt>
+                <dd>{formatElevation(site.elevationFt)}</dd>
+              </div>
+            )}
             <div className="fact">
               <dt>Coordinates</dt>
               <dd className="fact__coords">{formatCoords(site.lat, site.lng, 5)}</dd>
