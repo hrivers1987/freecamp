@@ -90,7 +90,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const baseLayerRef = useRef<L.TileLayer | null>(null);
-  const labelsLayerRef = useRef<L.TileLayer | null>(null);
+  const labelsLayersRef = useRef<L.TileLayer[]>([]);
   const baseLayerIdRef = useRef<MapLayer | null>(null);
   const clustersRef = useRef<L.MarkerClusterGroup | null>(null);
   const customLayerRef = useRef<L.LayerGroup | null>(null);
@@ -152,19 +152,21 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     });
     mapRef.current = map;
 
+    const addLabelLayers = (config: (typeof MAP_LAYERS)[MapLayer]) => {
+      labelsLayersRef.current.forEach((labels) => labels.remove());
+      labelsLayersRef.current = (config.labelsUrls || []).map((url, index) => {
+        const labels = L.tileLayer(url, { maxZoom: config.maxZoom, attribution: '', zIndex: 450 + index });
+        labels.addTo(map);
+        return labels;
+      });
+    };
     const applyBaseLayer = (layer: MapLayer) => {
       const config = MAP_LAYERS[layer];
       const tiles = L.tileLayer(config.url, { maxZoom: config.maxZoom, attribution: config.attribution });
       tiles.addTo(map);
       baseLayerRef.current = tiles;
-      // Satellite gets a transparent place-name layer on top so roads and towns stay readable.
-      labelsLayerRef.current?.remove();
-      labelsLayerRef.current = null;
-      if (config.labelsUrl) {
-        const labels = L.tileLayer(config.labelsUrl, { maxZoom: config.maxZoom, attribution: '', zIndex: 450 });
-        labels.addTo(map);
-        labelsLayerRef.current = labels;
-      }
+      // Satellite gets transparent road and place-name layers on top so roads and towns stay readable.
+      addLabelLayers(config);
       baseLayerIdRef.current = layer;
     };
     const addBaseLayer = (layer: MapLayer) => {
@@ -249,7 +251,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
       map.remove();
       mapRef.current = null;
       baseLayerRef.current = null;
-      labelsLayerRef.current = null;
+      labelsLayersRef.current = [];
       baseLayerIdRef.current = null;
       clustersRef.current = null;
       customLayerRef.current = null;
@@ -269,16 +271,15 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     if (!map || baseLayerIdRef.current === mapLayer) return;
     const config = MAP_LAYERS[mapLayer];
     baseLayerRef.current?.remove();
-    labelsLayerRef.current?.remove();
-    labelsLayerRef.current = null;
+    labelsLayersRef.current.forEach((labels) => labels.remove());
     const tileLayer = L.tileLayer(config.url, { maxZoom: config.maxZoom, attribution: config.attribution });
     tileLayer.addTo(map);
     baseLayerRef.current = tileLayer;
-    if (config.labelsUrl) {
-      const labels = L.tileLayer(config.labelsUrl, { maxZoom: config.maxZoom, attribution: '', zIndex: 450 });
+    labelsLayersRef.current = (config.labelsUrls || []).map((url, index) => {
+      const labels = L.tileLayer(url, { maxZoom: config.maxZoom, attribution: '', zIndex: 450 + index });
       labels.addTo(map);
-      labelsLayerRef.current = labels;
-    }
+      return labels;
+    });
     baseLayerIdRef.current = mapLayer;
   }, [mapLayer]);
 

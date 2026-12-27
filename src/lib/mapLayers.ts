@@ -4,7 +4,7 @@ export interface LayerConfig {
   url: string;
   maxZoom: number;
   attribution: string;
-  labelsUrl?: string;
+  labelsUrls?: string[];
 }
 
 export const MAP_LAYERS: Record<MapLayer, LayerConfig> = {
@@ -16,8 +16,11 @@ export const MAP_LAYERS: Record<MapLayer, LayerConfig> = {
   },
   satellite: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    labelsUrl:
+    // Roads (highways, local roads, forest routes) under place names and boundaries.
+    labelsUrls: [
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
       'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    ],
     maxZoom: 19,
     attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
   },

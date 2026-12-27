@@ -68,7 +68,7 @@ function urlsForZoom(bbox: BBox, template: string, z: number): string[] {
 export function planOfflinePack(bbox: BBox, layer: MapLayer, startZoom: number): OfflinePlan {
   const config = MAP_LAYERS[layer];
   const firstZoom = Math.min(Math.max(Math.round(startZoom), 6), config.maxZoom);
-  const templates = [config.url, ...(config.labelsUrl ? [config.labelsUrl] : [])];
+  const templates = [config.url, ...(config.labelsUrls || [])];
   const tileUrls: string[] = [];
   let maxZoom = firstZoom;
 
