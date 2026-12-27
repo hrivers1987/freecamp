@@ -8,7 +8,7 @@ export const OFFLINE_SITES_KEY = 'freecamp.offline.sites.v1';
 /** Rough size per map tile in bytes, used for the download estimate. */
 export const TILE_BYTES_ESTIMATE = 22000;
 /** Keep each download small enough for a phone and for polite use of free tile servers. */
-export const MAX_PACK_TILES = 420;
+export const MAX_PACK_TILES = 300;
 
 export interface OfflinePack {
   id: string;
@@ -102,22 +102,31 @@ export async function downloadPackTiles(
   let stored = 0;
   let failed = 0;
   let next = 0;
+  const attemptsFor = async (url: string): Promise<boolean> => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (signal?.aborted) return false;
+      try {
+        const response = await fetch(url, { mode: 'no-cors', cache: 'no-store' });
+        await cache.put(url, response);
+        return true;
+      } catch {
+        // Busy tile servers sometimes drop a request. Wait a moment and try again.
+        await new Promise((resolve) => setTimeout(resolve, 400 + attempt * 700));
+      }
+    }
+    return false;
+  };
   const worker = async () => {
     while (next < urls.length) {
       if (signal?.aborted) return;
       const url = urls[next];
       next += 1;
-      try {
-        const response = await fetch(url, { mode: 'no-cors', cache: 'no-store' });
-        await cache.put(url, response);
-        stored += 1;
-      } catch {
-        failed += 1;
-      }
+      if (await attemptsFor(url)) stored += 1;
+      else failed += 1;
       onProgress(stored + failed, urls.length);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(6, urls.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(4, urls.length) }, () => worker()));
   return { stored, failed };
 }
 

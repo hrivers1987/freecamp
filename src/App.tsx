@@ -134,6 +134,7 @@ export default function App() {
   const [editingPin, setEditingPin] = useState<Site | null>(null);
   const [offlineOpen, setOfflineOpen] = useState(false);
   const [online, setOnline] = useState(true);
+  const [usingOfflineData, setUsingOfflineData] = useState(false);
   const [showTip, setShowTip] = useState(() => !hasSeenTip());
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
@@ -322,6 +323,7 @@ export default function App() {
           setSources(data.sources);
           setLoadedBBox({ w: data.bbox[0], s: data.bbox[1], e: data.bbox[2], n: data.bbox[3] });
           setStatus('ready');
+          setUsingOfflineData(false);
         })
         .catch((err: unknown) => {
           if (controller.signal.aborted || (err as Error).name === 'AbortError') return;
@@ -341,6 +343,7 @@ export default function App() {
             setLoadedBBox({ w: offlineData.bbox[0], s: offlineData.bbox[1], e: offlineData.bbox[2], n: offlineData.bbox[3] });
             setStatus('ready');
             setError('');
+            setUsingOfflineData(true);
             return;
           }
           setStatus('error');
@@ -730,9 +733,9 @@ export default function App() {
         </div>
       )}
 
-      {!online && (
+      {(!online || usingOfflineData) && (
         <div className="offline-badge" role="status">
-          Offline. Saved sites and your pins still work.
+          {online ? 'Offline map in use. Saved sites and your pins still work.' : 'Offline. Saved sites and your pins still work.'}
         </div>
       )}
 

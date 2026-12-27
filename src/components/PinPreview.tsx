@@ -33,7 +33,7 @@ export function PinPreview({ site, saved, userLocation, onSave, onDetails, onClo
       </div>
       <p className="pin-preview__meta">
         {isCustom ? 'Your pin' : `${LAND_SHORT[site.landType]} · ${CAMP_SHORT[site.campType]}`}
-        {miles !== null ? ` · ${formatMiles(miles)} away` : ' · Save site'}
+        {miles !== null ? ` · ${formatMiles(miles)} away` : ''}
       </p>
       <p className="pin-preview__coords">{formatCoords(site.lat, site.lng, 4)}</p>
       <div className="pin-preview__actions">

@@ -2270,7 +2270,7 @@ a {
 
 .first-tip {
   position: fixed;
-  bottom: calc(var(--sheet-h, 180px) + 70px);
+  bottom: calc(var(--sheet-h, 180px) + 160px);
   left: 50%;
   z-index: 1400;
   display: flex;
