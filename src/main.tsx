@@ -12,8 +12,21 @@ createRoot(document.getElementById('root') as HTMLElement).render(
 // The offline shell is for the built app. Skip it in development so hot reload stays clean.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((error: unknown) => {
-      console.warn('Freecamp offline support could not start.', error);
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((registration) => {
+        void registration.update().catch(() => undefined);
+      })
+      .catch((error: unknown) => {
+        console.warn('Freecamp offline support could not start.', error);
+      });
+    // When a new app version takes over, reload once so the phone shows it.
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
     });
   });
 }

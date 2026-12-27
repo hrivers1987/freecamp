@@ -1,6 +1,6 @@
 /* Freecamp service worker: cache the app shell so the app opens without a signal. */
 
-const CACHE_NAME = 'freecamp-shell-v2';
+const CACHE_NAME = 'freecamp-shell-v3';
 const TILE_CACHE = 'freecamp-tiles-v1';
 const TILE_HOSTS = [
   'tile.openstreetmap.org',
