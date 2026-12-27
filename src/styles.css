@@ -121,6 +121,7 @@ a {
 }
 
 .app--mobile {
+  position: relative;
   flex-direction: column;
 }
 
@@ -1190,9 +1191,11 @@ a {
 }
 
 .results-panel--sheet {
-  position: relative;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1000;
-  flex: 0 0 auto;
   max-height: 66dvh;
   padding-bottom: env(safe-area-inset-bottom);
   overflow: hidden;
@@ -1203,7 +1206,7 @@ a {
 }
 
 .results-panel--sheet.results-panel--expanded {
-  height: min(60dvh, 560px);
+  height: min(72dvh, 640px);
 }
 
 .sheet-handle {
@@ -2188,6 +2191,27 @@ a {
 @media (max-width: 899px) {
   .map-message {
     top: calc(50% + 44px);
+  }
+
+  /* The list sheet lies over the map, so lift the map controls above it. */
+  .app--mobile .leaflet-bottom {
+    bottom: var(--sheet-h, 180px);
+  }
+
+  .app--mobile .leaflet-right .leaflet-control-zoom {
+    margin-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .app--mobile .map-tools {
+    bottom: calc(var(--sheet-h, 180px) + 26px);
+  }
+
+  .app--mobile .map-add-btn {
+    bottom: calc(var(--sheet-h, 180px) + 106px);
+  }
+
+  .app--mobile .map-hint {
+    bottom: calc(var(--sheet-h, 180px) + 70px);
   }
 }
 

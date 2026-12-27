@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent } from 'react';
+import { useEffect, useRef, type PointerEvent } from 'react';
 import type {
   CampFilter,
   LandFilter,
@@ -85,6 +85,29 @@ export function ResultsPanel({
 
   const dragStartY = useRef<number | null>(null);
   const dragToggled = useRef(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // Tell the map controls how tall the collapsed sheet is, so they sit above it.
+  useEffect(() => {
+    if (mode !== 'sheet') return undefined;
+    const el = panelRef.current;
+    if (!el) return undefined;
+    const root = document.documentElement;
+    const update = () => {
+      if (sheetExpanded) return;
+      const height = Math.round(el.getBoundingClientRect().height);
+      if (height > 0) root.style.setProperty('--sheet-h', `${height}px`);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+      root.style.removeProperty('--sheet-h');
+    };
+  }, [mode, sheetExpanded]);
 
   // The grabber works as a tap and as a small swipe up or down.
   function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
@@ -319,6 +342,7 @@ export function ResultsPanel({
 
   return (
     <section
+      ref={panelRef}
       className={`results-panel results-panel--${mode}${sheetExpanded ? ' results-panel--expanded' : ''}`}
       aria-label="Campsite results"
     >
