@@ -2558,7 +2558,200 @@ a {
   }
 
   .app--mobile .map-hint {
-    bottom: calc(var(--sheet-h, 180px) + 70px);
+    bottom: calc(var(--sheet-h, 180px) + 136px);
+    max-width: 70vw;
+    font-size: 0.84rem;
+  }
+
+  /* Phone pass: bigger touch targets, readable small text, tidy map controls. */
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
+  }
+
+  .sheet-handle {
+    height: 38px;
+  }
+
+  .results-panel--sheet .tab {
+    min-height: 44px;
+  }
+
+  .results-panel--sheet .chip {
+    min-height: 44px;
+  }
+
+  .tab__count {
+    font-size: 0.76rem;
+  }
+
+  .brand--compact .brand__tag {
+    font-size: 0.74rem;
+  }
+
+  .mobile-top .coverage__label {
+    font-size: 0.86rem;
+  }
+
+  .mobile-top .coverage__detail {
+    font-size: 0.78rem;
+  }
+
+  .sheet-hint {
+    font-size: 0.8rem;
+  }
+
+  .layer-btn {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 0.84rem;
+  }
+
+  .map-offline-btn {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 0.84rem;
+  }
+
+  .app--mobile .map-tools {
+    bottom: calc(var(--sheet-h, 180px) + 24px);
+  }
+
+  .app--mobile .map-add-btn {
+    bottom: calc(var(--sheet-h, 180px) + 24px);
+    min-height: 44px;
+    font-size: 0.86rem;
+  }
+
+  .app--mobile .leaflet-right .leaflet-control-zoom {
+    margin-bottom: calc(24px + 44px + 12px);
+  }
+
+  .leaflet-touch .leaflet-bar a,
+  .leaflet-control-zoom a {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+    font-size: 1.25rem;
+  }
+
+  .first-tip {
+    bottom: calc(var(--sheet-h, 180px) + 120px);
+  }
+
+  .first-tip p {
+    font-size: 0.88rem;
+  }
+
+  .first-tip .btn {
+    min-height: 44px;
+    font-size: 0.9rem;
+  }
+
+  .pin-preview__close {
+    top: 2px;
+    right: 2px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .pin-preview__title {
+    font-size: 1rem;
+  }
+
+  .pin-preview__meta,
+  .pin-preview__coords {
+    font-size: 0.82rem;
+  }
+
+  .pin-preview__actions .btn {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 0.86rem;
+  }
+
+  .site-card__name {
+    font-size: 1rem;
+  }
+
+  .site-card__meta {
+    font-size: 0.8rem;
+  }
+
+  .land-badge,
+  .detail-section h2 {
+    font-size: 0.76rem;
+  }
+
+  .details-agency {
+    font-size: 0.96rem;
+  }
+
+  .pin-form-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .pin-form {
+    width: 100%;
+    max-width: none;
+    max-height: 92dvh;
+    padding: 18px max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+    border-radius: 20px 20px 0 0;
+  }
+
+  .pin-form__head h2 {
+    font-size: 1.12rem;
+  }
+
+  .pin-form__close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .pin-field > span {
+    font-size: 0.86rem;
+  }
+
+  .pin-form__note,
+  .pin-form__coords {
+    font-size: 0.82rem;
+  }
+
+  .pin-form__actions .btn {
+    flex: 1 1 0;
+    min-height: 48px;
+  }
+
+  .offline-panel__text {
+    font-size: 0.88rem;
+  }
+
+  .offline-panel__detail {
+    font-size: 0.82rem;
+  }
+
+  .offline-panel__download {
+    align-self: stretch;
+    min-height: 48px;
+  }
+
+  .offline-panel__packs li {
+    min-height: 44px;
+    font-size: 0.86rem;
+  }
+
+  .offline-panel__packs li em {
+    font-size: 0.78rem;
   }
 }
 

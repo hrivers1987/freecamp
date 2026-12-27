@@ -725,7 +725,7 @@ export default function App() {
         />
       )}
 
-      {showTip && !selectedForPanel && (
+      {showTip && !selectedForPanel && !sheetExpanded && !previewSite && !offlineOpen && !pendingPin && !editingPin && (
         <div className="first-tip" role="status">
           <p>
             Tap a pin for details. Use the buttons on the map to change the map type, add your own campsite,
