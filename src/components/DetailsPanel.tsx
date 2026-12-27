@@ -26,6 +26,7 @@ interface DetailsPanelProps {
   saved: boolean;
   onClose: () => void;
   onToggleSave: (site: Site) => void;
+  onDeletePin?: (site: Site) => void;
 }
 
 function fallbackCopy(text: string): boolean {
@@ -64,8 +65,9 @@ function ExternalLink({
   );
 }
 
-export function DetailsPanel({ site, saved, onClose, onToggleSave }: DetailsPanelProps) {
+export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin }: DetailsPanelProps) {
   const [copied, setCopied] = useState(false);
+  const isCustom = Boolean(site.custom);
   const copyTimerRef = useRef<number | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -139,20 +141,32 @@ export function DetailsPanel({ site, saved, onClose, onToggleSave }: DetailsPane
       <div className="details-scroll">
         <div className="details-hero">
           <div className="details-badges">
-            <span
-              className="land-badge"
-              style={{ '--badge-color': LAND_COLORS[site.landType] } as CSSProperties}
-            >
-              <span className="land-badge__dot" />
-              {LAND_SHORT[site.landType]}
-            </span>
-            <span className="mini-badge mini-badge--plain">{CAMP_SHORT[site.campType]}</span>
-            <span className={`mini-badge ${site.feeStatus === 'free' ? 'mini-badge--free' : 'mini-badge--muted'}`}>
-              {site.feeStatus === 'free' ? 'Free listed' : 'Fee not listed'}
-            </span>
+            {isCustom ? (
+              <>
+                <span className="land-badge" style={{ '--badge-color': '#b45309' } as CSSProperties}>
+                  <span className="land-badge__dot" />
+                  Your pin
+                </span>
+                <span className="mini-badge mini-badge--plain">Saved on this device</span>
+              </>
+            ) : (
+              <>
+                <span
+                  className="land-badge"
+                  style={{ '--badge-color': LAND_COLORS[site.landType] } as CSSProperties}
+                >
+                  <span className="land-badge__dot" />
+                  {LAND_SHORT[site.landType]}
+                </span>
+                <span className="mini-badge mini-badge--plain">{CAMP_SHORT[site.campType]}</span>
+                <span className={`mini-badge ${site.feeStatus === 'free' ? 'mini-badge--free' : 'mini-badge--muted'}`}>
+                  {site.feeStatus === 'free' ? 'Free listed' : 'Fee not listed'}
+                </span>
+              </>
+            )}
           </div>
           <h1>{site.name}</h1>
-          <p className="details-agency">{site.agency}</p>
+          <p className="details-agency">{isCustom ? 'Campsite pinned by you' : site.agency}</p>
         </div>
 
         <div className="details-actions">
@@ -176,26 +190,26 @@ export function DetailsPanel({ site, saved, onClose, onToggleSave }: DetailsPane
           <dl className="facts">
             <div className="fact">
               <dt>Managing agency</dt>
-              <dd>{site.agency}</dd>
+              <dd>{isCustom ? 'Added by you' : site.agency}</dd>
             </div>
             <div className="fact">
               <dt>Land type</dt>
-              <dd>{LAND_SHORT[site.landType]}</dd>
+              <dd>{isCustom ? 'Not checked' : LAND_SHORT[site.landType]}</dd>
             </div>
             <div className="fact">
               <dt>Camp type</dt>
-              <dd>{site.campLabel}</dd>
+              <dd>{isCustom ? 'Your pin' : site.campLabel}</dd>
             </div>
             <div className="fact">
               <dt>Fee</dt>
-              <dd>{site.feeText}</dd>
+              <dd>{isCustom ? 'Not listed' : site.feeText}</dd>
             </div>
             <div className="fact">
               <dt>Coordinates</dt>
               <dd className="fact__coords">{formatCoords(site.lat, site.lng, 5)}</dd>
             </div>
           </dl>
-          {site.landType === 'unknown' && (
+          {!isCustom && site.landType === 'unknown' && (
             <p className="inline-note">
               The source does not list a land manager for this site. Check who manages the land before you camp.
             </p>
@@ -258,24 +272,39 @@ export function DetailsPanel({ site, saved, onClose, onToggleSave }: DetailsPane
           </section>
         )}
 
-        <section className="detail-section source-section" aria-labelledby="source-heading">
-          <h2 id="source-heading">Data source</h2>
-          <ul className="source-list">
-            {site.sources.map((source) => (
-              <li key={`${source.id}-${source.recordId}`}>
-                <ExternalLink href={source.url}>{sourceLabel(source)}</ExternalLink>
-              </li>
-            ))}
-          </ul>
-          {site.sources.length === 0 && <p className="inline-note">Source record not stored for this site.</p>}
-          {site.sources.length > 1 && (
-            <p className="inline-note">This site appears in more than one source. Details are combined.</p>
-          )}
-          <p className="source-date">
-            Fetched {formatFetchedDate(site.fetchedAt)}. Details are copied from the source. Fields the source did
-            not list are marked as not listed.
-          </p>
-        </section>
+        {isCustom ? (
+          <section className="detail-section source-section" aria-labelledby="source-heading">
+            <h2 id="source-heading">Your pin</h2>
+            <p className="inline-note">
+              You added this pin on this device. Freecamp has not checked this spot. Check who manages the land and
+              whether camping is allowed before you go.
+            </p>
+            {onDeletePin && (
+              <button type="button" className="btn btn--secondary pin-delete-btn" onClick={() => onDeletePin(site)}>
+                Remove pin
+              </button>
+            )}
+          </section>
+        ) : (
+          <section className="detail-section source-section" aria-labelledby="source-heading">
+            <h2 id="source-heading">Data source</h2>
+            <ul className="source-list">
+              {site.sources.map((source) => (
+                <li key={`${source.id}-${source.recordId}`}>
+                  <ExternalLink href={source.url}>{sourceLabel(source)}</ExternalLink>
+                </li>
+              ))}
+            </ul>
+            {site.sources.length === 0 && <p className="inline-note">Source record not stored for this site.</p>}
+            {site.sources.length > 1 && (
+              <p className="inline-note">This site appears in more than one source. Details are combined.</p>
+            )}
+            <p className="source-date">
+              Fetched {formatFetchedDate(site.fetchedAt)}. Details are copied from the source. Fields the source did
+              not list are marked as not listed.
+            </p>
+          </section>
+        )}
 
         <div className="reminder reminder--detail">
           <InfoIcon size={19} />

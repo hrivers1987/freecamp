@@ -1,6 +1,8 @@
-import type { Site, SiteSource } from '../types';
+import type { MapLayer, Site, SiteSource } from '../types';
 
 export const SAVED_KEY = 'freecamp.saved.v1';
+export const PINS_KEY = 'freecamp.pins.v1';
+export const LAYER_KEY = 'freecamp.layer.v1';
 const LAND_TYPES = new Set(['blm', 'national_forest', 'other_public', 'unknown']);
 const CAMP_TYPES = new Set(['dispersed', 'primitive', 'campground', 'other']);
 
@@ -53,6 +55,7 @@ function normalizeSite(value: unknown): Site | null {
     websiteUrl: typeof site.websiteUrl === 'string' ? site.websiteUrl : '',
     sources,
     fetchedAt: typeof site.fetchedAt === 'string' ? site.fetchedAt : new Date().toISOString(),
+    ...(site.custom === true ? { custom: true } : {}),
   };
 }
 
@@ -79,5 +82,57 @@ export function saveSavedSites(sites: Site[]): void {
     window.localStorage.setItem(SAVED_KEY, JSON.stringify(sites));
   } catch {
     // Storage can be full or blocked (for example in private mode). The list still works for this visit.
+  }
+}
+
+function loadSiteList(key: string): Site[] {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const sites = parsed.map(normalizeSite).filter((site): site is Site => site !== null);
+    const seen = new Set<string>();
+    return sites.filter((site) => {
+      if (seen.has(site.id)) return false;
+      seen.add(site.id);
+      return true;
+    });
+  } catch {
+    return [];
+  }
+}
+
+function saveSiteList(key: string, sites: Site[]): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(sites));
+  } catch {
+    // Storage can be full or blocked (for example in private mode). The list still works for this visit.
+  }
+}
+
+export function loadPins(): Site[] {
+  return loadSiteList(PINS_KEY).map((site) => ({ ...site, custom: true }));
+}
+
+export function savePins(sites: Site[]): void {
+  saveSiteList(PINS_KEY, sites);
+}
+
+export function loadMapLayer(): MapLayer {
+  try {
+    const raw = window.localStorage.getItem(LAYER_KEY);
+    if (raw === 'satellite' || raw === 'terrain' || raw === 'map') return raw;
+  } catch {
+    // Ignore storage errors and use the default layer.
+  }
+  return 'map';
+}
+
+export function saveMapLayer(layer: MapLayer): void {
+  try {
+    window.localStorage.setItem(LAYER_KEY, layer);
+  } catch {
+    // Ignore storage errors.
   }
 }

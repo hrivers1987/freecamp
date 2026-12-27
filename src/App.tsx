@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BBox, CampFilter, GeocodeResult, LandFilter, LatLng, LoadStatus, PanelTab, Site, SourceStatus } from './types';
+import type { BBox, CampFilter, GeocodeResult, LandFilter, LatLng, LoadStatus, MapLayer, PanelTab, Site, SourceStatus } from './types';
 import { AreaTooLargeError, fetchSites } from './lib/api';
 import { bboxArea, distanceMiles, formatBBox, sameBBox } from './lib/format';
 import { isInUnitedStates, zoomForPlace } from './lib/geo';
-import { loadSavedSites, saveSavedSites } from './lib/storage';
+import { loadMapLayer, loadPins, loadSavedSites, saveMapLayer, savePins, saveSavedSites } from './lib/storage';
 import { useMediaQuery } from './lib/useMediaQuery';
 import { MapView, type MapHandle } from './components/MapView';
 import { Brand } from './components/Brand';
 import { SearchBar } from './components/SearchBar';
 import { ResultsPanel } from './components/ResultsPanel';
 import { DetailsPanel } from './components/DetailsPanel';
+import { AddPinPanel } from './components/AddPinPanel';
 
 const INITIAL_CENTER: [number, number] = [34.25, -111.33];
 const INITIAL_ZOOM = 8;
@@ -88,6 +89,10 @@ export default function App() {
   const mapRef = useRef<MapHandle>(null);
 
   const [saved, setSaved] = useState<Site[]>(() => loadSavedSites());
+  const [pins, setPins] = useState<Site[]>(() => loadPins());
+  const [mapLayer, setMapLayer] = useState<MapLayer>(() => loadMapLayer());
+  const [addMode, setAddMode] = useState(false);
+  const [pendingPin, setPendingPin] = useState<LatLng | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
   const [sources, setSources] = useState<SourceStatus[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
@@ -115,7 +120,77 @@ export default function App() {
     saveSavedSites(saved);
   }, [saved]);
 
+  useEffect(() => {
+    savePins(pins);
+  }, [pins]);
+
+  useEffect(() => {
+    saveMapLayer(mapLayer);
+  }, [mapLayer]);
+
   const savedIds = useMemo(() => new Set(saved.map((site) => site.id)), [saved]);
+
+  /* -------------------------- map layer and pins ------------------------ */
+
+  const changeMapLayer = useCallback((layer: MapLayer) => {
+    setMapLayer(layer);
+  }, []);
+
+  const toggleAddMode = useCallback(() => {
+    setAddMode((value) => {
+      if (!value) setSelected(null);
+      return !value;
+    });
+  }, []);
+
+  const cancelPendingPin = useCallback(() => setPendingPin(null), []);
+
+  const handleMapPick = useCallback((point: LatLng) => {
+    setAddMode(false);
+    setPendingPin(point);
+  }, []);
+
+  const savePin = useCallback(
+    (name: string, notes: string) => {
+      if (!pendingPin) return;
+      const site: Site = {
+        id: `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        name,
+        lat: pendingPin.lat,
+        lng: pendingPin.lng,
+        landType: 'unknown',
+        landLabel: 'Added by you',
+        agency: 'Added by you',
+        campType: 'other',
+        campLabel: 'Your pin',
+        feeStatus: 'not_listed',
+        feeText: 'Not listed',
+        description: notes,
+        accessNotes: [],
+        amenities: [],
+        restrictions: [],
+        officialUrl: '',
+        websiteUrl: '',
+        sources: [],
+        fetchedAt: new Date().toISOString(),
+        custom: true,
+      };
+      setPins((previous) => [site, ...previous]);
+      setPendingPin(null);
+      setSelected(site);
+      setToast(`Pin saved: ${site.name}`);
+    },
+    [pendingPin],
+  );
+
+  const deletePin = useCallback(
+    (site: Site) => {
+      setPins((previous) => previous.filter((item) => item.id !== site.id));
+      setSelected((previous) => (previous?.id === site.id ? null : previous));
+      setToast(`Removed ${site.name}`);
+    },
+    [],
+  );
 
   const toggleSave = useCallback(
     (site: Site) => {
@@ -302,8 +377,13 @@ export default function App() {
 
   const selectedForPanel = useMemo(() => {
     if (!selected) return null;
-    return sites.find((site) => site.id === selected.id) ?? saved.find((site) => site.id === selected.id) ?? selected;
-  }, [selected, sites, saved]);
+    return (
+      sites.find((site) => site.id === selected.id) ??
+      pins.find((site) => site.id === selected.id) ??
+      saved.find((site) => site.id === selected.id) ??
+      selected
+    );
+  }, [selected, sites, pins, saved]);
 
   const selectedId = selectedForPanel?.id ?? null;
 
@@ -348,8 +428,15 @@ export default function App() {
     <MapView
       ref={mapRef}
       sites={filteredSites}
+      customPins={pins}
       selectedSiteId={selectedId}
       searchMarker={searchMarker}
+      pendingPin={pendingPin}
+      addMode={addMode}
+      mapLayer={mapLayer}
+      onMapLayerChange={changeMapLayer}
+      onToggleAddMode={toggleAddMode}
+      onMapPick={handleMapPick}
       onSelectSite={openFromMap}
       onBoundsChange={handleBoundsChange}
       onUserMove={handleUserMove}
@@ -368,6 +455,8 @@ export default function App() {
     exploreTotal: filteredSites.length,
     savedSites: saved,
     savedIds,
+    pins,
+    onAddPin: toggleAddMode,
     selectedId,
     landFilter,
     campFilter,
@@ -463,7 +552,12 @@ export default function App() {
           saved={savedIds.has(selectedForPanel.id)}
           onClose={closeDetails}
           onToggleSave={toggleSave}
+          onDeletePin={deletePin}
         />
+      )}
+
+      {pendingPin && (
+        <AddPinPanel point={pendingPin} onSave={savePin} onCancel={cancelPendingPin} />
       )}
 
       {toast && (

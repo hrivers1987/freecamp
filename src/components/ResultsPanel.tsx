@@ -26,6 +26,8 @@ interface ResultsPanelProps {
   exploreTotal: number;
   savedSites: Site[];
   savedIds: Set<string>;
+  pins: Site[];
+  onAddPin: () => void;
   selectedId: string | null;
   landFilter: LandFilter;
   campFilter: CampFilter;
@@ -55,6 +57,8 @@ export function ResultsPanel({
   exploreTotal,
   savedSites,
   savedIds,
+  pins,
+  onAddPin,
   selectedId,
   landFilter,
   campFilter,
@@ -118,6 +122,13 @@ export function ResultsPanel({
   }
 
   function summary() {
+    if (tab === 'pins') {
+      const count = pins.length;
+      return {
+        title: `${count.toLocaleString('en-US')} ${count === 1 ? 'pin' : 'pins'} added by you`,
+        sub: 'Kept on this device',
+      };
+    }
     if (tab === 'saved') {
       const count = savedSites.length;
       return {
@@ -266,6 +277,46 @@ export function ResultsPanel({
     );
   }
 
+  function renderPinsBody() {
+    if (pins.length === 0) {
+      return (
+        <div className="state-card">
+          <div className="state-icon"><InfoIcon size={24} /></div>
+          <h3>No pins yet</h3>
+          <p>
+            Add a pin for a campsite that is not on the map. It stays in this browser on this device.
+          </p>
+          <button type="button" className="btn btn--primary" onClick={onAddPin}>
+            Add a campsite
+          </button>
+        </div>
+      );
+    }
+    return (
+      <>
+        <p className="saved-note">
+          Pins you added. They stay in this browser on this device. Freecamp does not check these spots.
+        </p>
+        <div className="site-list">
+          {pins.map((site) => (
+            <SiteCard
+              key={site.id}
+              site={site}
+              selected={site.id === selectedId}
+              saved={savedIds.has(site.id)}
+              userLocation={userLocation}
+              onOpen={onOpenSite}
+              onToggleSave={onToggleSave}
+            />
+          ))}
+        </div>
+        <button type="button" className="show-more-btn" onClick={onAddPin}>
+          + Add another campsite
+        </button>
+      </>
+    );
+  }
+
   return (
     <section
       className={`results-panel results-panel--${mode}${sheetExpanded ? ' results-panel--expanded' : ''}`}
@@ -329,6 +380,16 @@ export function ResultsPanel({
             Saved
             <span className="tab__count">{savedSites.length.toLocaleString('en-US')}</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'pins'}
+            className={`tab${tab === 'pins' ? ' tab--active' : ''}`}
+            onClick={() => onTabChange('pins')}
+          >
+            My pins
+            <span className="tab__count">{pins.length.toLocaleString('en-US')}</span>
+          </button>
         </div>
 
         {!collapsed && tab === 'explore' && status === 'ready' && sources.length > 0 && (
@@ -374,7 +435,7 @@ export function ResultsPanel({
           )}
 
           <div className="results-scroll" role="tabpanel">
-            {tab === 'explore' ? renderExploreBody() : renderSavedBody()}
+            {tab === 'explore' ? renderExploreBody() : tab === 'saved' ? renderSavedBody() : renderPinsBody()}
 
             <footer className="data-note">
               <InfoIcon size={17} />

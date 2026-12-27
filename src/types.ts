@@ -3,7 +3,8 @@ export type CampType = 'dispersed' | 'primitive' | 'campground' | 'other';
 export type SourceId = 'osm' | 'usfs' | 'blm';
 export type LandFilter = 'all' | LandType;
 export type CampFilter = 'all' | CampType;
-export type PanelTab = 'explore' | 'saved';
+export type PanelTab = 'explore' | 'saved' | 'pins';
+export type MapLayer = 'map' | 'satellite' | 'terrain';
 export type LoadStatus = 'loading' | 'ready' | 'error' | 'needs-zoom';
 
 export interface SiteSource {
@@ -34,6 +35,7 @@ export interface Site {
   websiteUrl: string;
   sources: SiteSource[];
   fetchedAt: string;
+  custom?: boolean;
 }
 
 export interface BBox {
