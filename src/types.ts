@@ -5,6 +5,7 @@ export type LandFilter = 'all' | LandType;
 export type CampFilter = 'all' | CampType;
 export type PanelTab = 'explore' | 'saved' | 'pins';
 export type MapLayer = 'map' | 'satellite' | 'terrain';
+export type SortBy = 'nearest' | 'name';
 export type LoadStatus = 'loading' | 'ready' | 'error' | 'needs-zoom';
 
 export interface SiteSource {

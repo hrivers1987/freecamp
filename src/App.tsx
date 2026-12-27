@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BBox, CampFilter, GeocodeResult, LandFilter, LatLng, LoadStatus, MapLayer, PanelTab, Site, SourceStatus } from './types';
+import type { BBox, CampFilter, GeocodeResult, LandFilter, LatLng, LoadStatus, MapLayer, PanelTab, Site, SortBy, SourceStatus } from './types';
 import { AreaTooLargeError, fetchSites } from './lib/api';
 import { bboxArea, distanceMiles, formatBBox, sameBBox } from './lib/format';
 import { isInUnitedStates, zoomForPlace } from './lib/geo';
-import { loadMapLayer, loadPins, loadSavedSites, saveMapLayer, savePins, saveSavedSites } from './lib/storage';
+import {
+  hasSeenTip,
+  loadMapLayer,
+  loadPins,
+  loadSavedSites,
+  loadView,
+  markTipSeen,
+  saveMapLayer,
+  savePins,
+  saveSavedSites,
+  saveView,
+} from './lib/storage';
+import { loadOfflineSites } from './lib/offline';
 import { useMediaQuery } from './lib/useMediaQuery';
 import { MapView, type MapHandle } from './components/MapView';
 import { Brand } from './components/Brand';
@@ -11,6 +23,8 @@ import { SearchBar } from './components/SearchBar';
 import { ResultsPanel } from './components/ResultsPanel';
 import { DetailsPanel } from './components/DetailsPanel';
 import { AddPinPanel } from './components/AddPinPanel';
+import { PinPreview } from './components/PinPreview';
+import { OfflinePanel } from './components/OfflinePanel';
 
 const INITIAL_CENTER: [number, number] = [34.25, -111.33];
 const INITIAL_ZOOM = 8;
@@ -87,6 +101,14 @@ function MapMessage({
 export default function App() {
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const mapRef = useRef<MapHandle>(null);
+  const initialViewRef = useRef(loadView());
+  const initialView = initialViewRef.current;
+  const offlineSitesRef = useRef(loadOfflineSites());
+  const viewCenterRef = useRef({
+    lat: initialView?.lat ?? INITIAL_CENTER[0],
+    lng: initialView?.lng ?? INITIAL_CENTER[1],
+    zoom: initialView?.zoom ?? INITIAL_ZOOM,
+  });
 
   const [saved, setSaved] = useState<Site[]>(() => loadSavedSites());
   const [pins, setPins] = useState<Site[]>(() => loadPins());
@@ -99,14 +121,20 @@ export default function App() {
   const [error, setError] = useState('');
   const [bbox, setBbox] = useState<BBox | null>(null);
   const [loadedBBox, setLoadedBBox] = useState<BBox | null>(null);
-  const [areaLabel, setAreaLabel] = useState(INITIAL_AREA_LABEL);
+  const [areaLabel, setAreaLabel] = useState(initialView ? 'Last viewed area' : INITIAL_AREA_LABEL);
   const [searchMarker, setSearchMarker] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [landFilter, setLandFilter] = useState<LandFilter>('all');
-  const [campFilter, setCampFilter] = useState<CampFilter>('all');
+  const [landFilter, setLandFilter] = useState<LandFilter>(initialView?.landFilter ?? 'all');
+  const [campFilter, setCampFilter] = useState<CampFilter>(initialView?.campFilter ?? 'all');
+  const [sortBy, setSortBy] = useState<SortBy>('nearest');
   const [tab, setTab] = useState<PanelTab>('explore');
   const [selected, setSelected] = useState<Site | null>(null);
+  const [previewSite, setPreviewSite] = useState<Site | null>(null);
+  const [editingPin, setEditingPin] = useState<Site | null>(null);
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [showTip, setShowTip] = useState(() => !hasSeenTip());
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
 
@@ -128,6 +156,42 @@ export default function App() {
     saveMapLayer(mapLayer);
   }, [mapLayer]);
 
+  const filtersRef = useRef({ landFilter, campFilter });
+  filtersRef.current = { landFilter, campFilter };
+
+  const saveCurrentView = useCallback(() => {
+    saveView({ ...viewCenterRef.current, ...filtersRef.current });
+  }, []);
+
+  useEffect(() => {
+    saveCurrentView();
+  }, [landFilter, campFilter, saveCurrentView]);
+
+  const handleViewChange = useCallback(
+    (lat: number, lng: number, zoom: number) => {
+      viewCenterRef.current = { lat, lng, zoom };
+      saveCurrentView();
+    },
+    [saveCurrentView],
+  );
+
+  useEffect(() => {
+    setOnline(typeof navigator === 'undefined' ? true : navigator.onLine);
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
+
+  const dismissTip = useCallback(() => {
+    markTipSeen();
+    setShowTip(false);
+  }, []);
+
   const savedIds = useMemo(() => new Set(saved.map((site) => site.id)), [saved]);
 
   /* -------------------------- map layer and pins ------------------------ */
@@ -138,7 +202,10 @@ export default function App() {
 
   const toggleAddMode = useCallback(() => {
     setAddMode((value) => {
-      if (!value) setSelected(null);
+      if (!value) {
+        setSelected(null);
+        setPreviewSite(null);
+      }
       return !value;
     });
   }, []);
@@ -150,8 +217,24 @@ export default function App() {
     setPendingPin(point);
   }, []);
 
+  const movePin = useCallback((site: Site, point: LatLng) => {
+    setPins((previous) =>
+      previous.map((item) => (item.id === site.id ? { ...item, lat: point.lat, lng: point.lng } : item)),
+    );
+    setToast(`Moved ${site.name}`);
+  }, []);
+
   const savePin = useCallback(
     (name: string, notes: string) => {
+      if (editingPin) {
+        const targetId = editingPin.id;
+        setPins((previous) =>
+          previous.map((item) => (item.id === targetId ? { ...item, name, description: notes } : item)),
+        );
+        setEditingPin(null);
+        setToast('Pin updated');
+        return;
+      }
       if (!pendingPin) return;
       const site: Site = {
         id: `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -180,7 +263,7 @@ export default function App() {
       setSelected(site);
       setToast(`Pin saved: ${site.name}`);
     },
-    [pendingPin],
+    [pendingPin, editingPin],
   );
 
   const deletePin = useCallback(
@@ -250,6 +333,16 @@ export default function App() {
             setLoadedBBox(null);
             return;
           }
+          // No connection, or the server could not be reached: use the offline pack if there is one.
+          const offlineData = offlineSitesRef.current;
+          if (offlineData) {
+            setSites(offlineData.sites);
+            setSources([]);
+            setLoadedBBox({ w: offlineData.bbox[0], s: offlineData.bbox[1], e: offlineData.bbox[2], n: offlineData.bbox[3] });
+            setStatus('ready');
+            setError('');
+            return;
+          }
           setStatus('error');
           setError((err as Error).message || 'Could not load campsites. Try again.');
           setSites([]);
@@ -279,6 +372,7 @@ export default function App() {
 
   const pickPlace = useCallback((result: GeocodeResult) => {
     setSelected(null);
+    setPreviewSite(null);
     setTab('explore');
     setSheetExpanded(false);
     setSearchMarker({ lat: result.lat, lng: result.lon, label: result.name });
@@ -288,6 +382,7 @@ export default function App() {
 
   const pickCoordinates = useCallback((lat: number, lng: number) => {
     setSelected(null);
+    setPreviewSite(null);
     setTab('explore');
     setSheetExpanded(false);
     setSearchMarker({ lat, lng, label: 'Searched coordinates' });
@@ -313,6 +408,7 @@ export default function App() {
         }
         setUserLocation({ lat, lng });
         setSelected(null);
+        setPreviewSite(null);
         setTab('explore');
         setSheetExpanded(false);
         setSearchMarker({ lat, lng, label: 'Your location' });
@@ -361,13 +457,23 @@ export default function App() {
   );
 
   const orderedSites = useMemo(() => {
-    if (!userLocation) return filteredSites;
-    return [...filteredSites].sort(
+    const list = [...filteredSites];
+    if (sortBy === 'name') {
+      list.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+      return list;
+    }
+    const reference: LatLng =
+      userLocation ??
+      (bbox
+        ? { lat: (bbox.s + bbox.n) / 2, lng: (bbox.w + bbox.e) / 2 }
+        : { lat: INITIAL_CENTER[0], lng: INITIAL_CENTER[1] });
+    list.sort(
       (a, b) =>
-        distanceMiles(userLocation, { lat: a.lat, lng: a.lng }) -
-        distanceMiles(userLocation, { lat: b.lat, lng: b.lng }),
+        distanceMiles(reference, { lat: a.lat, lng: a.lng }) -
+        distanceMiles(reference, { lat: b.lat, lng: b.lng }),
     );
-  }, [filteredSites, userLocation]);
+    return list;
+  }, [filteredSites, userLocation, bbox, sortBy]);
 
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
@@ -389,6 +495,7 @@ export default function App() {
 
   const openFromList = useCallback(
     (site: Site) => {
+      setPreviewSite(null);
       setSelected(site);
       if (isMobile) setSheetExpanded(false);
       const isLoaded = sites.some((item) => item.id === site.id);
@@ -401,12 +508,20 @@ export default function App() {
     [isMobile, sites],
   );
 
+  // A tap on a map pin opens a small preview card first, with quick actions.
   const openFromMap = useCallback((site: Site) => {
+    setSelected(null);
+    setPreviewSite(site);
+  }, []);
+
+  const openDetailsFromPreview = useCallback((site: Site) => {
+    setPreviewSite(null);
     setSelected(site);
   }, []);
 
   const changeTab = useCallback(
     (next: PanelTab) => {
+      setPreviewSite(null);
       setTab(next);
       if (isMobile) setSheetExpanded(true);
     },
@@ -429,19 +544,22 @@ export default function App() {
       ref={mapRef}
       sites={filteredSites}
       customPins={pins}
-      selectedSiteId={selectedId}
+      selectedSiteId={selectedId ?? previewSite?.id ?? null}
       searchMarker={searchMarker}
       pendingPin={pendingPin}
       addMode={addMode}
       mapLayer={mapLayer}
       onMapLayerChange={changeMapLayer}
       onToggleAddMode={toggleAddMode}
+      onOpenOffline={() => setOfflineOpen(true)}
       onMapPick={handleMapPick}
       onSelectSite={openFromMap}
+      onMovePin={movePin}
       onBoundsChange={handleBoundsChange}
+      onViewChange={handleViewChange}
       onUserMove={handleUserMove}
-      initialCenter={INITIAL_CENTER}
-      initialZoom={INITIAL_ZOOM}
+      initialCenter={initialView ? [initialView.lat, initialView.lng] : INITIAL_CENTER}
+      initialZoom={initialView?.zoom ?? INITIAL_ZOOM}
     />
   );
 
@@ -457,6 +575,8 @@ export default function App() {
     savedIds,
     pins,
     onAddPin: toggleAddMode,
+    sortBy,
+    onSortChange: setSortBy,
     selectedId,
     landFilter,
     campFilter,
@@ -478,7 +598,7 @@ export default function App() {
   return (
     <>
       {isMobile ? (
-        <div className="app app--mobile">
+        <div className={`app app--mobile${previewSite ? ' app--previewing' : ''}`}>
           <main className="map-pane">
             {mapElement}
             <div className="mobile-top">
@@ -489,6 +609,7 @@ export default function App() {
                   onPickCoordinates={pickCoordinates}
                   onNearMe={nearMe}
                   geoBusy={geoBusy}
+                  offline={!online}
                 />
               </div>
               <CoveragePill label={areaLabel} status={status} loadedBBox={loadedBBox} />
@@ -513,7 +634,7 @@ export default function App() {
           )}
         </div>
       ) : (
-        <div className="app app--desktop">
+        <div className={`app app--desktop${previewSite ? ' app--previewing' : ''}`}>
           <aside className="sidebar" aria-label="Search and campsite list">
             <div className="sidebar-head">
               <Brand />
@@ -522,6 +643,7 @@ export default function App() {
                 onPickCoordinates={pickCoordinates}
                 onNearMe={nearMe}
                 geoBusy={geoBusy}
+                offline={!online}
               />
             </div>
             <ResultsPanel
@@ -553,11 +675,65 @@ export default function App() {
           onClose={closeDetails}
           onToggleSave={toggleSave}
           onDeletePin={deletePin}
+          onEditPin={(site) => setEditingPin(site)}
+        />
+      )}
+
+      {previewSite && !selectedForPanel && (
+        <PinPreview
+          site={previewSite}
+          saved={savedIds.has(previewSite.id)}
+          userLocation={userLocation}
+          onSave={toggleSave}
+          onDetails={openDetailsFromPreview}
+          onClose={() => setPreviewSite(null)}
         />
       )}
 
       {pendingPin && (
         <AddPinPanel point={pendingPin} onSave={savePin} onCancel={cancelPendingPin} />
+      )}
+
+      {editingPin && (
+        <AddPinPanel
+          point={{ lat: editingPin.lat, lng: editingPin.lng }}
+          initialName={editingPin.name}
+          initialNotes={editingPin.description}
+          heading="Edit pin"
+          submitLabel="Save changes"
+          onSave={savePin}
+          onCancel={() => setEditingPin(null)}
+        />
+      )}
+
+      {offlineOpen && (
+        <OfflinePanel
+          bbox={bbox}
+          zoom={viewCenterRef.current.zoom}
+          layer={mapLayer}
+          sites={sites}
+          areaLabel={areaLabel}
+          online={online}
+          onClose={() => setOfflineOpen(false)}
+        />
+      )}
+
+      {showTip && !selectedForPanel && (
+        <div className="first-tip" role="status">
+          <p>
+            Tap a pin for details. Use the buttons on the map to change the map type, add your own campsite,
+            or save the map for offline use.
+          </p>
+          <button type="button" className="btn btn--primary" onClick={dismissTip}>
+            Got it
+          </button>
+        </div>
+      )}
+
+      {!online && (
+        <div className="offline-badge" role="status">
+          Offline. Saved sites and your pins still work.
+        </div>
       )}
 
       {toast && (

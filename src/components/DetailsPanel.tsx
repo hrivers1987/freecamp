@@ -27,6 +27,7 @@ interface DetailsPanelProps {
   onClose: () => void;
   onToggleSave: (site: Site) => void;
   onDeletePin?: (site: Site) => void;
+  onEditPin?: (site: Site) => void;
 }
 
 function fallbackCopy(text: string): boolean {
@@ -65,7 +66,7 @@ function ExternalLink({
   );
 }
 
-export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin }: DetailsPanelProps) {
+export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin, onEditPin }: DetailsPanelProps) {
   const [copied, setCopied] = useState(false);
   const isCustom = Boolean(site.custom);
   const copyTimerRef = useRef<number | null>(null);
@@ -279,11 +280,19 @@ export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin }
               You added this pin on this device. Freecamp has not checked this spot. Check who manages the land and
               whether camping is allowed before you go.
             </p>
-            {onDeletePin && (
-              <button type="button" className="btn btn--secondary pin-delete-btn" onClick={() => onDeletePin(site)}>
-                Remove pin
-              </button>
-            )}
+            <div className="pin-actions">
+              {onEditPin && (
+                <button type="button" className="btn btn--secondary" onClick={() => onEditPin(site)}>
+                  Edit pin
+                </button>
+              )}
+              {onDeletePin && (
+                <button type="button" className="btn btn--secondary pin-delete-btn" onClick={() => onDeletePin(site)}>
+                  Remove pin
+                </button>
+              )}
+            </div>
+            <p className="inline-note">Tip: you can also drag your pin on the map to move it.</p>
           </section>
         ) : (
           <section className="detail-section source-section" aria-labelledby="source-heading">

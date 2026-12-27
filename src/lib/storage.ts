@@ -1,8 +1,18 @@
-import type { MapLayer, Site, SiteSource } from '../types';
+import type { CampFilter, LandFilter, MapLayer, Site, SiteSource } from '../types';
 
 export const SAVED_KEY = 'freecamp.saved.v1';
 export const PINS_KEY = 'freecamp.pins.v1';
 export const LAYER_KEY = 'freecamp.layer.v1';
+export const VIEW_KEY = 'freecamp.view.v1';
+export const TIP_KEY = 'freecamp.tip.v1';
+
+export interface SavedView {
+  lat: number;
+  lng: number;
+  zoom: number;
+  landFilter: LandFilter;
+  campFilter: CampFilter;
+}
 const LAND_TYPES = new Set(['blm', 'national_forest', 'other_public', 'unknown']);
 const CAMP_TYPES = new Set(['dispersed', 'primitive', 'campground', 'other']);
 
@@ -132,6 +142,49 @@ export function loadMapLayer(): MapLayer {
 export function saveMapLayer(layer: MapLayer): void {
   try {
     window.localStorage.setItem(LAYER_KEY, layer);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function loadView(): SavedView | null {
+  try {
+    const raw = window.localStorage.getItem(VIEW_KEY);
+    if (!raw) return null;
+    const view = JSON.parse(raw) as Partial<SavedView>;
+    if (typeof view.lat !== 'number' || typeof view.lng !== 'number' || typeof view.zoom !== 'number') return null;
+    if (!Number.isFinite(view.lat) || !Number.isFinite(view.lng) || !Number.isFinite(view.zoom)) return null;
+    return {
+      lat: view.lat,
+      lng: view.lng,
+      zoom: view.zoom,
+      landFilter: (view.landFilter as LandFilter) || 'all',
+      campFilter: (view.campFilter as CampFilter) || 'all',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveView(view: SavedView): void {
+  try {
+    window.localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function hasSeenTip(): boolean {
+  try {
+    return window.localStorage.getItem(TIP_KEY) === 'seen';
+  } catch {
+    return true;
+  }
+}
+
+export function markTipSeen(): void {
+  try {
+    window.localStorage.setItem(TIP_KEY, 'seen');
   } catch {
     // Ignore storage errors.
   }

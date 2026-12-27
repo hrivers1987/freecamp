@@ -9,9 +9,10 @@ interface SearchBarProps {
   onPickCoordinates: (lat: number, lng: number) => void;
   onNearMe: () => void;
   geoBusy: boolean;
+  offline?: boolean;
 }
 
-export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy }: SearchBarProps) {
+export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy, offline = false }: SearchBarProps) {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<GeocodeResult[]>([]);
   const [open, setOpen] = useState(false);
@@ -25,6 +26,14 @@ export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy }:
   const hasCoordinates = parseCoordinates(text) !== null;
 
   useEffect(() => {
+    if (offline) {
+      sequenceRef.current += 1;
+      setSuggestions([]);
+      setLoading(false);
+      setOpen(false);
+      setError('');
+      return undefined;
+    }
     if (pickedValueRef.current !== null && pickedValueRef.current === text) {
       return undefined;
     }
@@ -64,7 +73,7 @@ export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy }:
     }, 420);
 
     return () => window.clearTimeout(timer);
-  }, [text, hasCoordinates]);
+  }, [text, hasCoordinates, offline]);
 
   function pickPlace(result: GeocodeResult) {
     pickedValueRef.current = result.name;
@@ -83,6 +92,10 @@ export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy }:
   }
 
   async function submitSearch() {
+    if (offline) {
+      setError('You are offline. Saved sites and your pins still work, and you can still use Near me.');
+      return;
+    }
     const input = text;
 
     const coords = parseCoordinates(input);
@@ -146,7 +159,7 @@ export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy }:
   const showSuggestions = open && suggestions.length > 0 && !loading;
 
   return (
-    <div className="search-box">
+    <div className={`search-box${offline ? ' search-box--offline' : ''}`}>
       <form className="search-form" onSubmit={handleSubmit} role="search">
         <div className="search-field">
           <SearchIcon size={19} className="search-field__icon" />
@@ -166,7 +179,8 @@ export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy }:
               if (suggestions.length > 0 && text.length >= 2) setOpen(true);
             }}
             onBlur={() => window.setTimeout(() => setOpen(false), 140)}
-            placeholder="Place or lat, lon"
+            placeholder={offline ? 'Offline. Saved places still work' : 'Place or lat, lon'}
+            disabled={offline}
             aria-label="Search by place name or coordinates"
             autoComplete="off"
             autoCorrect="off"

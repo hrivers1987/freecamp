@@ -5,13 +5,25 @@ import { CloseIcon } from './Icons';
 
 interface AddPinPanelProps {
   point: LatLng;
+  initialName?: string;
+  initialNotes?: string;
+  heading?: string;
+  submitLabel?: string;
   onSave: (name: string, notes: string) => void;
   onCancel: () => void;
 }
 
-export function AddPinPanel({ point, onSave, onCancel }: AddPinPanelProps) {
-  const [name, setName] = useState('');
-  const [notes, setNotes] = useState('');
+export function AddPinPanel({
+  point,
+  initialName = '',
+  initialNotes = '',
+  heading = 'Add a campsite pin',
+  submitLabel = 'Save pin',
+  onSave,
+  onCancel,
+}: AddPinPanelProps) {
+  const [name, setName] = useState(initialName);
+  const [notes, setNotes] = useState(initialNotes);
   const [error, setError] = useState('');
   const nameRef = useRef<HTMLInputElement | null>(null);
 
@@ -49,7 +61,7 @@ export function AddPinPanel({ point, onSave, onCancel }: AddPinPanelProps) {
         onSubmit={handleSubmit}
       >
         <div className="pin-form__head">
-          <h2 id="pin-form-title">Add a campsite pin</h2>
+          <h2 id="pin-form-title">{heading}</h2>
           <button type="button" className="pin-form__close" onClick={onCancel} aria-label="Cancel adding a pin">
             <CloseIcon size={20} />
           </button>
@@ -92,7 +104,7 @@ export function AddPinPanel({ point, onSave, onCancel }: AddPinPanelProps) {
             Cancel
           </button>
           <button type="submit" className="btn btn--primary">
-            Save pin
+            {submitLabel}
           </button>
         </div>
       </form>

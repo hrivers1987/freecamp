@@ -16,15 +16,23 @@ export function FilterBar({
   onCampFilter,
   onClear,
 }: FilterBarProps) {
-  const active = landFilter !== 'all' || campFilter !== 'all';
+  const activeCount = (landFilter !== 'all' ? 1 : 0) + (campFilter !== 'all' ? 1 : 0);
+  const active = activeCount > 0;
 
   return (
     <div className="filters">
       <div className="filter-group" role="group" aria-label="Filter by land type">
         <div className="filter-label-row">
-          <span className="filter-label">Land</span>
+          <span className="filter-label">
+            Land
+            {active && (
+              <span className="filter-count">
+                {activeCount} {activeCount === 1 ? 'filter' : 'filters'}
+              </span>
+            )}
+          </span>
           {active && (
-            <button type="button" className="text-btn" onClick={onClear}>
+            <button type="button" className="text-btn filter-clear" onClick={onClear}>
               Clear filters
             </button>
           )}

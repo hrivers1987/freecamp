@@ -5,6 +5,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.css';
 import 'leaflet.markercluster';
 import type { BBox, LatLng, MapLayer, Site } from '../types';
 import { LAND_COLORS, boundsToBBox } from '../lib/format';
+import { LAYER_LABELS, MAP_LAYERS } from '../lib/mapLayers';
 
 export interface MapHandle {
   flyToSite: (site: Pick<Site, 'lat' | 'lng'>) => void;
@@ -22,9 +23,12 @@ interface MapViewProps {
   mapLayer: MapLayer;
   onMapLayerChange: (layer: MapLayer) => void;
   onToggleAddMode: () => void;
+  onOpenOffline: () => void;
   onMapPick: (point: LatLng) => void;
   onSelectSite: (site: Site) => void;
+  onMovePin: (site: Site, point: LatLng) => void;
   onBoundsChange: (bbox: BBox) => void;
+  onViewChange: (lat: number, lng: number, zoom: number) => void;
   onUserMove: () => void;
   initialCenter: [number, number];
   initialZoom: number;
@@ -34,39 +38,6 @@ const TENT_SVG =
   '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.2 2.4 20.2h6.2L12 13.5l3.4 6.7h6.2L12 3.2Z" fill="currentColor"/><path d="m12 13.5-1.9 6.7h3.8L12 13.5Z" fill="var(--pin-color)"/></svg>';
 
 const USER_PIN_COLOR = '#b45309';
-
-const LAYER_LABELS: Record<MapLayer, string> = {
-  map: 'Map',
-  satellite: 'Satellite',
-  terrain: 'Terrain',
-};
-
-const MAP_LAYERS: Record<MapLayer, { url: string; options: L.TileLayerOptions }> = {
-  map: {
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    options: {
-      maxZoom: 19,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
-    },
-  },
-  satellite: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    options: {
-      maxZoom: 19,
-      attribution:
-        'Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
-    },
-  },
-  terrain: {
-    url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png',
-    options: {
-      maxZoom: 17,
-      attribution:
-        'Map data &copy; OpenStreetMap contributors, SRTM | Map style &copy; <a href="https://opentopomap.org" target="_blank" rel="noreferrer">OpenTopoMap</a> (CC-BY-SA)',
-    },
-  },
-};
 
 function pinIcon(site: Pick<Site, 'landType'>, selected: boolean, custom = false): L.DivIcon {
   const color = custom ? USER_PIN_COLOR : LAND_COLORS[site.landType] || LAND_COLORS.unknown;
@@ -104,9 +75,12 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     mapLayer,
     onMapLayerChange,
     onToggleAddMode,
+    onOpenOffline,
     onMapPick,
     onSelectSite,
+    onMovePin,
     onBoundsChange,
+    onViewChange,
     onUserMove,
     initialCenter,
     initialZoom,
@@ -116,6 +90,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const baseLayerRef = useRef<L.TileLayer | null>(null);
+  const labelsLayerRef = useRef<L.TileLayer | null>(null);
   const baseLayerIdRef = useRef<MapLayer | null>(null);
   const clustersRef = useRef<L.MarkerClusterGroup | null>(null);
   const customLayerRef = useRef<L.LayerGroup | null>(null);
@@ -129,12 +104,16 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
   const onBoundsRef = useRef(onBoundsChange);
   const onUserMoveRef = useRef(onUserMove);
   const onMapPickRef = useRef(onMapPick);
+  const onMovePinRef = useRef(onMovePin);
+  const onViewChangeRef = useRef(onViewChange);
   const addModeRef = useRef(addMode);
   const mapLayerRef = useRef(mapLayer);
   onSelectRef.current = onSelectSite;
   onBoundsRef.current = onBoundsChange;
   onUserMoveRef.current = onUserMove;
   onMapPickRef.current = onMapPick;
+  onMovePinRef.current = onMovePin;
+  onViewChangeRef.current = onViewChange;
   addModeRef.current = addMode;
   mapLayerRef.current = mapLayer;
 
@@ -173,13 +152,24 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     });
     mapRef.current = map;
 
-    const addBaseLayer = (layer: MapLayer) => {
+    const applyBaseLayer = (layer: MapLayer) => {
       const config = MAP_LAYERS[layer];
-      baseLayerRef.current?.remove();
-      const tileLayer = L.tileLayer(config.url, config.options);
-      tileLayer.addTo(map);
-      baseLayerRef.current = tileLayer;
+      const tiles = L.tileLayer(config.url, { maxZoom: config.maxZoom, attribution: config.attribution });
+      tiles.addTo(map);
+      baseLayerRef.current = tiles;
+      // Satellite gets a transparent place-name layer on top so roads and towns stay readable.
+      labelsLayerRef.current?.remove();
+      labelsLayerRef.current = null;
+      if (config.labelsUrl) {
+        const labels = L.tileLayer(config.labelsUrl, { maxZoom: config.maxZoom, attribution: '', zIndex: 450 });
+        labels.addTo(map);
+        labelsLayerRef.current = labels;
+      }
       baseLayerIdRef.current = layer;
+    };
+    const addBaseLayer = (layer: MapLayer) => {
+      baseLayerRef.current?.remove();
+      applyBaseLayer(layer);
     };
     addBaseLayer(mapLayerRef.current);
 
@@ -214,14 +204,22 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
       onBoundsRef.current(boundsToBBox(map.getBounds()));
     };
 
-    const onMoveEnd = () => emitBounds(false);
+    const onMoveEnd = () => {
+      emitBounds(false);
+      const center = map.getCenter();
+      onViewChangeRef.current(center.lat, center.lng, map.getZoom());
+    };
     map.on('moveend', onMoveEnd);
     map.on('dragstart', () => onUserMoveRef.current());
     map.on('click', (event: L.LeafletMouseEvent) => {
       if (!addModeRef.current) return;
       onMapPickRef.current({ lat: event.latlng.lat, lng: event.latlng.lng });
     });
-    map.whenReady(() => emitBounds(true));
+    map.whenReady(() => {
+      emitBounds(true);
+      const center = map.getCenter();
+      onViewChangeRef.current(center.lat, center.lng, map.getZoom());
+    });
 
     // When the mobile sheet opens, the map gets smaller. Do not reload just for that.
     // When the sheet closes and the map grows again, reload so the new visible area has pins.
@@ -251,6 +249,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
       map.remove();
       mapRef.current = null;
       baseLayerRef.current = null;
+      labelsLayerRef.current = null;
       baseLayerIdRef.current = null;
       clustersRef.current = null;
       customLayerRef.current = null;
@@ -270,9 +269,16 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     if (!map || baseLayerIdRef.current === mapLayer) return;
     const config = MAP_LAYERS[mapLayer];
     baseLayerRef.current?.remove();
-    const tileLayer = L.tileLayer(config.url, config.options);
+    labelsLayerRef.current?.remove();
+    labelsLayerRef.current = null;
+    const tileLayer = L.tileLayer(config.url, { maxZoom: config.maxZoom, attribution: config.attribution });
     tileLayer.addTo(map);
     baseLayerRef.current = tileLayer;
+    if (config.labelsUrl) {
+      const labels = L.tileLayer(config.labelsUrl, { maxZoom: config.maxZoom, attribution: '', zIndex: 450 });
+      labels.addTo(map);
+      labelsLayerRef.current = labels;
+    }
     baseLayerIdRef.current = mapLayer;
   }, [mapLayer]);
 
@@ -282,6 +288,13 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     if (!container) return;
     container.classList.toggle('map-canvas--adding', addMode);
   }, [addMode]);
+
+  // Stronger pin shadows and solid controls help on busy satellite imagery.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    container.classList.toggle('map-canvas--satellite', mapLayer === 'satellite');
+  }, [mapLayer]);
 
   useEffect(() => {
     const clusters = clustersRef.current;
@@ -319,10 +332,15 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
         title: site.name,
         alt: site.name,
         keyboard: true,
+        draggable: true,
         riseOnHover: true,
         zIndexOffset: 500,
       });
       marker.on('click', () => onSelectRef.current(site));
+      marker.on('dragend', () => {
+        const point = marker.getLatLng();
+        onMovePinRef.current(site, { lat: point.lat, lng: point.lng });
+      });
       customMarkersRef.current.set(site.id, { marker, site });
       layer.addLayer(marker);
     }
@@ -390,6 +408,9 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
     <>
       <div ref={containerRef} className="map-canvas" aria-label="Map of campsites" />
       <div className="map-tools">
+        <button type="button" className="map-offline-btn" onClick={onOpenOffline}>
+          Offline maps
+        </button>
         <div className="layer-switch" role="group" aria-label="Map type">
           {(Object.keys(LAYER_LABELS) as MapLayer[]).map((layer) => (
             <button

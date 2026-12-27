@@ -6,6 +6,7 @@ import type {
   LoadStatus,
   PanelTab,
   Site,
+  SortBy,
   SourceStatus,
 } from '../types';
 import { FilterBar } from './FilterBar';
@@ -28,6 +29,8 @@ interface ResultsPanelProps {
   savedIds: Set<string>;
   pins: Site[];
   onAddPin: () => void;
+  sortBy: SortBy;
+  onSortChange: (value: SortBy) => void;
   selectedId: string | null;
   landFilter: LandFilter;
   campFilter: CampFilter;
@@ -59,6 +62,8 @@ export function ResultsPanel({
   savedIds,
   pins,
   onAddPin,
+  sortBy,
+  onSortChange,
   selectedId,
   landFilter,
   campFilter,
@@ -242,6 +247,25 @@ export function ResultsPanel({
     }
     return (
       <>
+        <div className="sort-row" role="group" aria-label="Sort campsites">
+          <span className="sort-label">Sort</span>
+          <button
+            type="button"
+            className={`chip${sortBy === 'nearest' ? ' chip--active' : ''}`}
+            aria-pressed={sortBy === 'nearest'}
+            onClick={() => onSortChange('nearest')}
+          >
+            Nearest
+          </button>
+          <button
+            type="button"
+            className={`chip${sortBy === 'name' ? ' chip--active' : ''}`}
+            aria-pressed={sortBy === 'name'}
+            onClick={() => onSortChange('name')}
+          >
+            Name
+          </button>
+        </div>
         <div className={`site-list${isLoadingOverlay ? ' site-list--loading' : ''}`} aria-busy={isLoadingOverlay}>
           {exploreSites.map((site) => (
             <SiteCard
@@ -442,7 +466,9 @@ export function ResultsPanel({
           </p>
         )}
         {isSheet && collapsed && (
-          <p className="sheet-hint">Open the list to filter campsites or see saved sites.</p>
+          <p className="sheet-hint">
+            {status === 'ready' ? `${info.title} here. ` : ''}Open the list to filter campsites or see saved sites.
+          </p>
         )}
       </div>
 

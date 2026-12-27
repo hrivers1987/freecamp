@@ -1,6 +1,12 @@
 /* Freecamp service worker: cache the app shell so the app opens without a signal. */
 
-const CACHE_NAME = 'freecamp-shell-v1';
+const CACHE_NAME = 'freecamp-shell-v2';
+const TILE_CACHE = 'freecamp-tiles-v1';
+const TILE_HOSTS = [
+  'tile.openstreetmap.org',
+  'server.arcgisonline.com',
+  'tile.opentopomap.org',
+];
 const SHELL_FILES = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',
@@ -70,7 +76,13 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME && key !== TILE_CACHE)
+            .map((key) => caches.delete(key)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -80,8 +92,24 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Map tiles and other external requests go straight to the network.
-  if (url.origin !== self.location.origin) return;
+  // Map tiles: serve downloaded offline tiles first, then use the network.
+  if (url.origin !== self.location.origin) {
+    if (TILE_HOSTS.includes(url.hostname)) {
+      event.respondWith(
+        (async () => {
+          try {
+            const cache = await caches.open(TILE_CACHE);
+            const cached = await cache.match(url.href, { ignoreVary: true });
+            if (cached) return cached;
+          } catch {
+            // Fall through to the network.
+          }
+          return fetch(request);
+        })(),
+      );
+    }
+    return;
+  }
   // Campsite and place data always need a live connection. Do not cache them.
   if (url.pathname.startsWith('/api/')) return;
 
