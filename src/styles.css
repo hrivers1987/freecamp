@@ -1212,15 +1212,23 @@ a {
   justify-content: center;
   flex-shrink: 0;
   width: 100%;
-  height: 26px;
+  height: 34px;
   padding: 0;
   background: transparent;
   border: none;
   cursor: pointer;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sheet-handle:active .sheet-grabber {
+  background: #8fa394;
 }
 
 .sheet-grabber {
-  width: 42px;
+  width: 46px;
   height: 5px;
   background: #c4cec3;
   border-radius: 999px;

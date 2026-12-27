@@ -1,3 +1,4 @@
+import { useRef, type PointerEvent } from 'react';
 import type {
   CampFilter,
   LandFilter,
@@ -77,6 +78,44 @@ export function ResultsPanel({
 
   const exploreSites = visibleSites;
   const moreCount = Math.max(0, exploreTotal - exploreSites.length);
+
+  const dragStartY = useRef<number | null>(null);
+  const dragToggled = useRef(false);
+
+  // The grabber works as a tap and as a small swipe up or down.
+  function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
+    dragStartY.current = event.clientY;
+    dragToggled.current = false;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is optional; the tap still works without it.
+    }
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLButtonElement>) {
+    if (dragStartY.current === null || dragToggled.current) return;
+    const dy = event.clientY - dragStartY.current;
+    if (Math.abs(dy) < 24) return;
+    dragToggled.current = true;
+    if (dy < 0 && !sheetExpanded) onToggleSheet();
+    else if (dy > 0 && sheetExpanded) onToggleSheet();
+  }
+
+  function handlePointerEnd() {
+    dragStartY.current = null;
+    if (dragToggled.current) {
+      // Ignore the click that the browser fires right after a drag.
+      window.setTimeout(() => {
+        dragToggled.current = false;
+      }, 350);
+    }
+  }
+
+  function handleGrabberClick() {
+    if (dragToggled.current) return;
+    onToggleSheet();
+  }
 
   function summary() {
     if (tab === 'saved') {
@@ -236,7 +275,11 @@ export function ResultsPanel({
         <button
           type="button"
           className="sheet-handle"
-          onClick={onToggleSheet}
+          onClick={handleGrabberClick}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
           aria-expanded={sheetExpanded}
           aria-label={sheetExpanded ? 'Collapse campsite list' : 'Expand campsite list'}
         >
