@@ -1,0 +1,1076 @@
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+const PORT = Number(process.env.PORT || 3000);
+const IS_DEV = process.argv.includes('--dev') || process.env.NODE_ENV === 'development';
+
+const MAX_AREA_DEG2 = 60;
+const MAX_SPAN_DEG = 16;
+const USER_AGENT = 'Freecamp/1.0 (open-data public-land campsite finder)';
+const OVERPASS_ENDPOINTS = (
+  process.env.FREECAMP_OVERPASS_ENDPOINTS ||
+  'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter'
+)
+  .split(',')
+  .map((endpoint) => endpoint.trim())
+  .filter(Boolean);
+const USFS_URL =
+  process.env.FREECAMP_USFS_URL ||
+  'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecInfraRecreationSites_02/MapServer/0/query';
+const BLM_URL =
+  process.env.FREECAMP_BLM_URL ||
+  'https://gis.blm.gov/arcgis/rest/services/recreation/BLM_Natl_Recreation_Sites_Facilities/MapServer/8/query';
+const USFS_DATASET_URL = 'https://data.fs.usda.gov/geodata/edw/datasets.php?xmlKeyword=recreation';
+const BLM_DATASET_URL =
+  'https://gbp-blm-egis.hub.arcgis.com/datasets/blm-natl-recreation-site-points/about';
+const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+
+/* ------------------------------------------------------------------ */
+/* Small utilities                                                     */
+/* ------------------------------------------------------------------ */
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const round = (value, digits = 6) => Number(Number(value).toFixed(digits));
+
+function cleanSpaces(value) {
+  return String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t\f\v]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function decodeEntities(value) {
+  return value
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)));
+}
+
+function cleanHtml(value, { keepBreaks = false, maxLength = 2600 } = {}) {
+  if (value == null) return '';
+  let text = String(value);
+  text = text.replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ');
+  text = text.replace(/<\s*br\s*\/?\s*>/gi, keepBreaks ? '\n' : ' ');
+  text = text.replace(/<\s*\/\s*(p|div|li|tr|h[1-6])\s*>/gi, keepBreaks ? '\n' : ' ');
+  text = text.replace(/<[^>]*>/g, ' ');
+  text = decodeEntities(text);
+  text = keepBreaks ? cleanSpaces(text) : cleanSpaces(text).replace(/\n+/g, ' ');
+  if (text.length > maxLength) text = `${text.slice(0, maxLength - 1).trimEnd()}…`;
+  return text;
+}
+
+function cleanUrl(value) {
+  if (!value) return '';
+  let text = cleanHtml(value, { maxLength: 800 }).trim();
+  if (text.startsWith('//')) text = `https:${text}`;
+  if (text.startsWith('http://')) text = `https://${text.slice(7)}`;
+  try {
+    const url = new URL(text);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function uniq(values) {
+  return [...new Set(values.filter((item) => item != null && item !== ''))];
+}
+
+function uniqueBy(items, keyFn) {
+  const seen = new Set();
+  return items.filter((item) => {
+    const key = keyFn(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    const text = cleanSpaces(value);
+    if (text) return text;
+  }
+  return '';
+}
+
+/* ------------------------------------------------------------------ */
+/* In-memory cache                                                     */
+/* ------------------------------------------------------------------ */
+
+const cache = new Map();
+function getCached(key) {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (entry.expires < Date.now()) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+function setCached(key, value, ttlMs) {
+  cache.set(key, { value, expires: Date.now() + ttlMs });
+  if (cache.size > 240) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+}
+
+async function fetchJson(url, options = {}, timeoutMs = 28000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (data && data.error) {
+      throw new Error(data.error.message || 'The data service returned an error.');
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* OpenStreetMap (Overpass)                                            */
+/* ------------------------------------------------------------------ */
+
+let preferredOverpass = 0;
+
+async function queryOverpass(query) {
+  const order = [
+    OVERPASS_ENDPOINTS[preferredOverpass],
+    ...OVERPASS_ENDPOINTS.filter((_, index) => index !== preferredOverpass),
+  ];
+  let lastError = null;
+  for (const endpoint of order) {
+    try {
+      const data = await fetchJson(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Accept: 'application/json',
+            'User-Agent': USER_AGENT,
+          },
+          body: new URLSearchParams({ data: query }).toString(),
+        },
+        28000,
+      );
+      if (!data || !Array.isArray(data.elements)) {
+        throw new Error('Overpass returned an unexpected response.');
+      }
+      preferredOverpass = OVERPASS_ENDPOINTS.indexOf(endpoint);
+      return data;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('Overpass mirrors are unavailable.');
+}
+
+const PRIVATE_NAME_RE =
+  /\b(koa|kampgrounds of america|jellystone|thousand trails|encore resorts?|rv resort|rv park|trailer park|private campground|private camp|hunting club|casino|resort|lodges?|bed and breakfast|b&b|bsa|boy scouts?|girl scouts?|scout camp|ymca|lds church|latter[- ]day saints|church camp|bible camp|retreat center|country club|golf club|outfitters?|hideaway|glamp(?:ing)?|yurts?|tipis?|teepees?|trading post|\bllc\b|motel|hotel|hostel)\b/i;
+const PRIVATE_OPERATOR_RE =
+  /\b(koa|jellystone|thousand trails|encore|private|lds church|church of jesus christ|latter[- ]day saints|ymca|boy scouts|girl scouts|scouts|ranch|resort|casino|hunting club|rv park|mobile home|outfitters?|glamp(?:ing)?|yurts?|tipis?|teepees?|\bllc\b)\b/i;
+const BLM_RE = /\b(bureau of land management|blm)\b/i;
+const USFS_RE = /\b(usda forest service|united states forest service|us forest service|forest service|usfs)\b/i;
+const OTHER_FEDERAL_RE =
+  /\b(national park service|nps|national monument|national recreation area|national preserve|fish and wildlife service|usfws|bureau of reclamation|army corps of engineers|tennessee valley authority)\b/i;
+const STATE_RE =
+  /\b(state park|state parks|state forest|state lands?|state trust|state recreation|parks and wildlife|department of natural resources|dnr|division of parks|state of [a-z]+|state historic|state conservancy|state wildlife)\b/i;
+const LOCAL_RE =
+  /\b(county|city of|municipal|town of|city and county|open space|regional park|regional parks|water district|utility district|port authority)\b/i;
+
+const BLOCKED_ACCESS = new Set([
+  'private',
+  'no',
+  'customers',
+  'permit',
+  'agricultural',
+  'forestry',
+  'delivery',
+  'military',
+]);
+
+function landFromOsm(tags) {
+  const operator = cleanSpaces(tags.operator || tags['operator:en'] || '');
+  const name = cleanSpaces(tags.name || '');
+  const operatorHay = [operator, tags['operator:type'], tags.network].filter(Boolean).join(' ');
+  const hay = [operatorHay, name, tags.description, tags.website].filter(Boolean).join(' ');
+
+  if (BLM_RE.test(operatorHay) || BLM_RE.test(name)) {
+    return { landType: 'blm', landLabel: 'BLM public land', agency: operator || 'Bureau of Land Management (BLM)' };
+  }
+  if (USFS_RE.test(operatorHay) || /\bnational forest\b|\busfs\b/i.test(name)) {
+    return {
+      landType: 'national_forest',
+      landLabel: 'National Forest',
+      agency: operator || 'USDA Forest Service (USFS)',
+    };
+  }
+  if (OTHER_FEDERAL_RE.test(operatorHay) || OTHER_FEDERAL_RE.test(hay)) {
+    const agency = operator || (/(national park service|\bnps\b)/i.test(hay) ? 'National Park Service' : 'U.S. federal agency');
+    return { landType: 'other_public', landLabel: 'Other federal public land', agency };
+  }
+  if (LOCAL_RE.test(operatorHay)) {
+    return { landType: 'other_public', landLabel: 'Local public land', agency: operator || 'Local public agency' };
+  }
+  if (STATE_RE.test(operatorHay) || STATE_RE.test(name)) {
+    return { landType: 'other_public', landLabel: 'State public land', agency: operator || 'State agency' };
+  }
+  return { landType: 'unknown', landLabel: 'Land manager not listed', agency: operator || 'Not listed in source' };
+}
+
+function campTypeFromTags(tags, name, description) {
+  const siteTag = String(tags.camp_site || '').toLowerCase();
+  const text = `${name} ${description}`.toLowerCase();
+  if (
+    siteTag === 'dispersed' ||
+    tags.camping === 'dispersed' ||
+    /dispersed|boondock|free camping|free campsite/.test(text)
+  ) {
+    return 'dispersed';
+  }
+  if (
+    tags.backcountry === 'yes' ||
+    tags.informal === 'yes' ||
+    ['primitive', 'basic', 'semi_primitive', 'semi-primitive'].includes(siteTag)
+  ) {
+    return 'primitive';
+  }
+  if (
+    ['standard', 'developed', 'serviced', 'group', 'caravan', 'campground'].includes(siteTag) ||
+    /campground|campgrounds|\bcg\b/.test(text)
+  ) {
+    return 'campground';
+  }
+  return 'other';
+}
+
+const CAMP_LABELS = {
+  dispersed: 'Dispersed camping',
+  primitive: 'Primitive / basic camping',
+  campground: 'Campground / group site',
+  other: 'Camp type not listed',
+};
+const LAND_LABELS = {
+  blm: 'BLM public land',
+  national_forest: 'National Forest',
+  other_public: 'Other public land',
+  unknown: 'Land manager not listed',
+};
+
+function osmAmenities(tags) {
+  const out = [];
+  const yesNo = (key, yesLabel, noLabel) => {
+    const value = String(tags[key] || '').toLowerCase();
+    if (value === 'yes' || value === 'true' || value === '1') out.push(yesLabel);
+    else if (value === 'no' || value === 'false' || value === '0') out.push(noLabel);
+  };
+  yesNo('toilets', 'Toilets', 'No toilets listed');
+  yesNo('drinking_water', 'Drinking water', 'No drinking water listed');
+  yesNo('picnic_table', 'Picnic tables', 'No picnic tables listed');
+  yesNo('fire_pit', 'Fire rings / fire pits', 'No fire rings listed');
+  yesNo('trash', 'Trash cans', 'No trash cans listed');
+  yesNo('shower', 'Showers', 'No showers listed');
+  yesNo('showers', 'Showers', 'No showers listed');
+  yesNo('power_supply', 'Electric hookups', 'No electric hookups listed');
+  if (tags.wheelchair === 'yes') out.push('Wheelchair accessible');
+  if (tags.wheelchair === 'limited') out.push('Limited wheelchair access');
+  if (tags.dogs === 'leashed') out.push('Dogs allowed on leash');
+  else if (tags.dogs === 'yes') out.push('Dogs allowed (check local rules)');
+  else if (tags.dogs === 'no') out.push('No dogs');
+  if (tags.maxstay) out.push(`Stay limit: ${cleanSpaces(tags.maxstay)}`);
+  if (tags.opening_hours) out.push(`Hours: ${cleanSpaces(tags.opening_hours)}`);
+  if (tags.seasonal === 'yes') out.push('Seasonal (check dates)');
+  if (tags.reservation === 'recommended') out.push('Reservation recommended');
+  return uniq(out);
+}
+
+function osmAccessNotes(tags) {
+  const notes = [];
+  if (tags['4wd_only'] === 'yes') notes.push('4WD required (per OpenStreetMap).');
+  if (tags.high_clearance === 'yes') notes.push('High-clearance vehicle recommended (per OpenStreetMap).');
+  if (tags.motor_vehicle === 'no') notes.push('No motor vehicles (per OpenStreetMap).');
+  if (tags.access === 'permissive') notes.push('Access is permissive, not guaranteed (per OpenStreetMap).');
+  if (tags.motor_vehicle === 'private') notes.push('Motor vehicle access is private (per OpenStreetMap).');
+  if (tags.surface) notes.push(`Road surface: ${cleanSpaces(tags.surface)} (per OpenStreetMap).`);
+  if (tags.tracktype) notes.push(`Track type: ${cleanSpaces(tags.tracktype)} (per OpenStreetMap).`);
+  if (tags.smoothness) notes.push(`Road smoothness: ${cleanSpaces(tags.smoothness)} (per OpenStreetMap).`);
+  if (tags['access:description']) notes.push(cleanSpaces(tags['access:description']));
+  return uniq(notes);
+}
+
+function mapOsmElement(element, fetchedAt) {
+  if (!element || typeof element !== 'object' || !element.tags || typeof element.tags !== 'object') {
+    return null;
+  }
+  const tags = element.tags;
+  const lat = round(Number(element.lat ?? element.center?.lat));
+  const lon = round(Number(element.lon ?? element.center?.lon));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    return null;
+  }
+
+  const access = String(tags.access || '').toLowerCase();
+  const fee = String(tags.fee || '').toLowerCase();
+  if (BLOCKED_ACCESS.has(access)) return null;
+  if (fee === 'yes') return null;
+  if (['required', 'only'].includes(String(tags.reservation || '').toLowerCase())) return null;
+  if (String(tags.booking || '').toLowerCase() === 'required') return null;
+
+  const rawName = cleanSpaces(tags.name || '');
+  const rawDescription = cleanHtml(firstText(tags.description, tags['description:en']), { maxLength: 1800 });
+  const description = cleanHtml(tags.description, { maxLength: 1800 });
+  if (PRIVATE_NAME_RE.test(rawName)) return null;
+  if (tags.operator && PRIVATE_OPERATOR_RE.test(tags.operator)) return null;
+
+  // Numbered pitches and unnamed backcountry nodes do not give a person enough
+  // information to choose a campsite, so only keep named places from OSM.
+  const numericName = /^[\d\s#.,/–-]+$/.test(rawName);
+  if (!rawName || numericName) return null;
+
+  const campType = campTypeFromTags(tags, rawName, rawDescription);
+  // Developed campgrounds with no fee tag in OSM are often private or paid.
+  // Keep them only when OSM explicitly says there is no fee; free public
+  // campgrounds also come from the USFS and BLM layers.
+  if (campType === 'campground' && fee !== 'no') return null;
+  // Group sites without a free tag are usually reservable or paid. Skip them.
+  if (campType !== 'dispersed' && fee !== 'no' && /\bgroup\s+(sites?|camps?|campsites?|areas?|campgrounds?)\b/i.test(rawName)) {
+    return null;
+  }
+  const name = rawName;
+  const land = landFromOsm(tags);
+  const feeStatus = fee === 'no' ? 'free' : 'not_listed';
+  const website = cleanUrl(tags.website || tags['contact:website']);
+  const recordId = `${element.type}/${element.id}`;
+
+  return {
+    id: `osm-${element.type}-${element.id}`,
+    name,
+    lat,
+    lng: lon,
+    landType: land.landType,
+    landLabel: land.landLabel || LAND_LABELS[land.landType],
+    agency: land.agency,
+    campType,
+    campLabel: CAMP_LABELS[campType],
+    feeStatus,
+    feeText: fee === 'no' ? 'No fee (per OpenStreetMap)' : 'Fee not listed in source',
+    description,
+    accessNotes: osmAccessNotes(tags),
+    amenities: osmAmenities(tags),
+    restrictions: [],
+    officialUrl: '',
+    websiteUrl: website,
+    sources: [
+      {
+        id: 'osm',
+        name: 'OpenStreetMap',
+        recordId,
+        url: `https://www.openstreetmap.org/${recordId}`,
+        datasetUrl: 'https://www.openstreetmap.org/',
+      },
+    ],
+    fetchedAt,
+    _normName: normalizeName(rawName),
+    _exactName: Boolean(rawName && !numericName),
+  };
+}
+
+async function fetchOsm(bbox, fetchedAt) {
+  const { w, s, e, n } = bbox;
+  const query = `[out:json][timeout:30];nwr["tourism"="camp_site"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)});out center tags;`;
+  const data = await queryOverpass(query);
+  const raw = data.elements;
+  const sites = [];
+  for (const element of raw) {
+    const site = mapOsmElement(element, fetchedAt);
+    if (!site) continue;
+    if (site.lng < w - 0.05 || site.lng > e + 0.05 || site.lat < s - 0.05 || site.lat > n + 0.05) continue;
+    sites.push(site);
+  }
+  return { rawCount: raw.length, sites };
+}
+
+/* ------------------------------------------------------------------ */
+/* USDA Forest Service (ArcGIS REST)                                   */
+/* ------------------------------------------------------------------ */
+
+const USFS_FIELDS = [
+  'site_name',
+  'public_site_name',
+  'site_type',
+  'managing_org',
+  'fee_charged',
+  'fee_type',
+  'fee_description',
+  'usda_portal_url',
+  'rec1stop_url',
+  'site_id',
+  'recarea_description',
+  'restrictions',
+  'directions',
+  'important_info',
+  'water_availability',
+  'restroom_availability',
+  'operational_hours',
+  'open_season',
+  'season_description',
+  'pack_in_out',
+  'total_capacity',
+  'max_nbr_people',
+].join(',');
+
+const USFS_WHERE =
+  "UPPER(site_type) IN ('CAMPGROUND','CAMPING AREA','GROUP CAMPGROUND','HORSE CAMP')";
+
+function usfsCampType(siteType, name, description) {
+  const type = String(siteType || '').toUpperCase();
+  const text = `${name} ${description}`.toLowerCase();
+  if (/dispersed/.test(text)) return 'dispersed';
+  if (type === 'CAMPING AREA') return 'primitive';
+  return 'campground';
+}
+
+function cleanOptional(value) {
+  const text = cleanHtml(value, { maxLength: 600 });
+  if (!text) return '';
+  if (/^(n\/?a|none|null|unknown|not available)\.?$/i.test(text)) return '';
+  return text;
+}
+
+async function arcgisQuery(url, params, timeoutMs = 25000) {
+  const target = new URL(url);
+  for (const [key, value] of Object.entries(params)) target.searchParams.set(key, value);
+  const data = await fetchJson(target, { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT } }, timeoutMs);
+  if (!data || !Array.isArray(data.features)) throw new Error('ArcGIS returned an unexpected response.');
+  return data.features;
+}
+
+async function fetchUsfs(bbox, fetchedAt) {
+  const { w, s, e, n } = bbox;
+  const features = await arcgisQuery(USFS_URL, {
+    where: USFS_WHERE,
+    geometry: `${w},${s},${e},${n}`,
+    geometryType: 'esriGeometryEnvelope',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: USFS_FIELDS,
+    returnGeometry: 'true',
+    outSR: '4326',
+    resultRecordCount: '2000',
+    f: 'geojson',
+  });
+
+  const sites = [];
+  for (const feature of features) {
+    const props = feature?.properties || {};
+    const coords = feature?.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) continue;
+    const lng = round(Number(coords[0]));
+    const lat = round(Number(coords[1]));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lng < w - 0.05 || lng > e + 0.05 || lat < s - 0.05 || lat > n + 0.05) continue;
+
+    const feeTextRaw = cleanHtml(props.fee_description, { maxLength: 800 });
+    const hasDollar = /\$\s*\d/.test(feeTextRaw);
+    const freeText =
+      /(no\s+fees?\b|no\s+fee\b|\bfree\b)/i.test(feeTextRaw) && !hasDollar;
+    const feeFlag = String(props.fee_charged ?? '').trim().toUpperCase();
+    const feeNo = ['N', 'NO', 'FALSE', '0'].includes(feeFlag);
+    if (!(freeText || feeNo) || hasDollar) continue;
+
+    const rawName = cleanHtml(props.site_name || props.public_site_name, { maxLength: 180 });
+    if (!rawName) continue;
+    const description = cleanHtml(props.recarea_description, { maxLength: 2200 });
+    const campType = usfsCampType(props.site_type, rawName, description);
+    const directions = cleanHtml(props.directions, { keepBreaks: true, maxLength: 1400 });
+    const restrictions = cleanHtml(props.restrictions, { keepBreaks: true, maxLength: 1000 });
+    const important = cleanHtml(props.important_info, { keepBreaks: true, maxLength: 1000 });
+    const packInOut = cleanHtml(props.pack_in_out, { maxLength: 300 });
+
+    const accessNotes = [];
+    if (directions) accessNotes.push(`Directions from USFS: ${directions}`);
+    if (important) accessNotes.push(`Important info from USFS: ${important}`);
+    if (props.open_season) accessNotes.push(`Open season: ${cleanHtml(props.open_season, { maxLength: 300 })}`);
+    if (props.season_description) accessNotes.push(`Season: ${cleanHtml(props.season_description, { maxLength: 400 })}`);
+
+    const amenities = [];
+    const water = cleanOptional(props.water_availability);
+    if (water) amenities.push(`Water (USFS): ${water}`);
+    const restroom = cleanOptional(props.restroom_availability);
+    if (restroom) amenities.push(`Restrooms (USFS): ${restroom}`);
+    const hours = cleanOptional(props.operational_hours);
+    if (hours) amenities.push(`Hours (USFS): ${hours}`);
+    const capacity = cleanHtml(props.total_capacity, { maxLength: 80 });
+    if (capacity && capacity !== '0') amenities.push(`Total capacity (USFS): ${capacity}`);
+    const maxPeople = cleanHtml(props.max_nbr_people, { maxLength: 80 });
+    if (maxPeople && maxPeople !== '0') amenities.push(`Max people (USFS): ${maxPeople}`);
+    const packValue = packInOut.toLowerCase();
+    if (['y', 'yes', 'true'].includes(packValue)) {
+      amenities.push('Pack in / pack out required (USFS)');
+    } else if (packInOut && !['n', 'no', 'false'].includes(packValue)) {
+      amenities.push(packInOut);
+    }
+
+    const officialUrl = cleanUrl(props.usda_portal_url || props.rec1stop_url);
+    const recordId = cleanSpaces(props.site_id || feature.id || '');
+
+    sites.push({
+      id: `usfs-${recordId || `${lat.toFixed(5)},${lng.toFixed(5)}`}`,
+      name: rawName,
+      lat,
+      lng,
+      landType: 'national_forest',
+      landLabel: LAND_LABELS.national_forest,
+      agency: 'USDA Forest Service (USFS)',
+      campType,
+      campLabel: CAMP_LABELS[campType],
+      feeStatus: 'free',
+      feeText: freeText ? feeTextRaw : 'No fee listed (per USFS fee flag)',
+      description,
+      accessNotes: uniq(accessNotes),
+      amenities: uniq(amenities),
+      restrictions: restrictions ? [restrictions] : [],
+      officialUrl,
+      websiteUrl: '',
+      sources: [
+        {
+          id: 'usfs',
+          name: 'USDA Forest Service',
+          recordId,
+          url: USFS_DATASET_URL,
+          datasetUrl: USFS_DATASET_URL,
+        },
+      ],
+      fetchedAt,
+      _normName: normalizeName(rawName),
+      _exactName: true,
+    });
+  }
+  return { rawCount: features.length, sites };
+}
+
+/* ------------------------------------------------------------------ */
+/* Bureau of Land Management (ArcGIS REST)                             */
+/* ------------------------------------------------------------------ */
+
+const BLM_FIELDS = [
+  'FacilityName',
+  'FacilityDescription',
+  'FacilityTypeDescription',
+  'FacilityUseFeeDescription',
+  'FacilityDirections',
+  'FacilityReservationURL',
+  'StayLimit',
+  'Reservable',
+  'Enabled',
+  'State',
+  'BLMFacURL',
+  'Keywords',
+].join(',');
+
+function blmCampType(facilityType, name, description) {
+  const text = `${name} ${description}`.toLowerCase();
+  if (/dispersed/.test(text)) return 'dispersed';
+  if (/primitive|undeveloped/.test(text)) return 'primitive';
+  return 'campground';
+}
+
+async function fetchBlm(bbox, fetchedAt) {
+  const { w, s, e, n } = bbox;
+  const features = await arcgisQuery(BLM_URL, {
+    where: '1=1',
+    geometry: `${w},${s},${e},${n}`,
+    geometryType: 'esriGeometryEnvelope',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: BLM_FIELDS,
+    returnGeometry: 'true',
+    outSR: '4326',
+    resultRecordCount: '2000',
+    f: 'geojson',
+  });
+
+  const sites = [];
+  for (const feature of features) {
+    const props = feature?.properties || {};
+    const enabled = props.Enabled;
+    if (enabled === 0 || enabled === false || String(enabled).toLowerCase() === 'no') continue;
+    const coords = feature?.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) continue;
+    const lng = round(Number(coords[0]));
+    const lat = round(Number(coords[1]));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lng < w - 0.05 || lng > e + 0.05 || lat < s - 0.05 || lat > n + 0.05) continue;
+
+    const rawName = cleanHtml(props.FacilityName, { maxLength: 180 });
+    if (!rawName) continue;
+    const feeTextRaw = cleanHtml(props.FacilityUseFeeDescription, { maxLength: 1000 });
+    const hasDollar = /\$\s*\d/.test(feeTextRaw);
+    const freeText = /(no\s+fees?\b|no\s+fee\b|\bfree\b)/i.test(feeTextRaw) && !hasDollar;
+    const looksPaid =
+      hasDollar ||
+      (/\b(fee|fees|rate|rates|permit)\b/i.test(feeTextRaw) && !freeText) ||
+      /\bper night\b/i.test(feeTextRaw);
+    if (looksPaid) continue;
+    if (feeTextRaw && !freeText && !/^(none|n\/?a)$/i.test(feeTextRaw)) {
+      // Unknown non-empty fee text that does not clearly say "free" or "no fee".
+      continue;
+    }
+    if (!freeText && /\bgroup\s+(sites?|camps?|campsites?|areas?|campgrounds?)\b/i.test(rawName)) continue;
+
+    const description = cleanHtml(props.FacilityDescription, { maxLength: 2200 });
+    const campType = blmCampType(props.FacilityTypeDescription, rawName, description);
+    const directions = cleanHtml(props.FacilityDirections, { keepBreaks: true, maxLength: 1400 });
+
+    const accessNotes = [];
+    if (directions) accessNotes.push(`Directions from BLM: ${directions}`);
+
+    const amenities = [];
+    const stayLimit = cleanOptional(props.StayLimit);
+    if (stayLimit) amenities.push(`Stay limit: ${stayLimit}`);
+    const reservable = String(props.Reservable ?? '').trim();
+    if (/^(yes|true|1|y)$/i.test(reservable)) amenities.push('Reservable (per BLM)');
+    else if (/^(no|false|0|n)$/i.test(reservable)) amenities.push('Not reservable (per BLM)');
+    if (props.State) amenities.push(`State: ${cleanHtml(props.State, { maxLength: 60 })}`);
+
+    const officialUrl = cleanUrl(props.BLMFacURL || props.FacilityReservationURL);
+    const recordId = cleanSpaces(feature.id || `${lat.toFixed(5)},${lng.toFixed(5)}`);
+
+    sites.push({
+      id: `blm-${recordId}`,
+      name: rawName,
+      lat,
+      lng,
+      landType: 'blm',
+      landLabel: LAND_LABELS.blm,
+      agency: 'Bureau of Land Management (BLM)',
+      campType,
+      campLabel: CAMP_LABELS[campType],
+      feeStatus: freeText ? 'free' : 'not_listed',
+      feeText: freeText ? feeTextRaw : 'Fee not listed in source',
+      description,
+      accessNotes: uniq(accessNotes),
+      amenities: uniq(amenities),
+      restrictions: [],
+      officialUrl,
+      websiteUrl: '',
+      sources: [
+        {
+          id: 'blm',
+          name: 'Bureau of Land Management',
+          recordId,
+          url: BLM_DATASET_URL,
+          datasetUrl: BLM_DATASET_URL,
+        },
+      ],
+      fetchedAt,
+      _normName: normalizeName(rawName),
+      _exactName: true,
+    });
+  }
+  return { rawCount: features.length, sites };
+}
+
+/* ------------------------------------------------------------------ */
+/* Merging                                                             */
+/* ------------------------------------------------------------------ */
+
+function normalizeName(name) {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(
+      /\b(the|at|free|dispersed|camping|campsite|campsites|campground|campgrounds|designated|recreation|area|site|sites|group)\b/g,
+      ' ',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function distanceMeters(a, b) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLon = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * 2 * Math.asin(Math.sqrt(h));
+}
+
+function namesMatch(a, b) {
+  const left = a._normName;
+  const right = b._normName;
+  if (!left || !right) return false;
+  if (left === right) return true;
+  if (left.length >= 4 && right.length >= 4 && (left.includes(right) || right.includes(left))) return true;
+  return false;
+}
+
+function mergeSites(osmSites, agencySites) {
+  const merged = [...osmSites];
+  const consumed = new Set();
+  const additions = [];
+
+  for (const agency of agencySites) {
+    let bestIndex = -1;
+    let bestDistance = Infinity;
+    for (let i = 0; i < merged.length; i += 1) {
+      const osm = merged[i];
+      if (!osm || consumed.has(osm.id)) continue;
+      if (osm.sources[0]?.id !== 'osm') continue;
+      const distance = distanceMeters(osm, agency);
+      if (distance > 220) continue;
+      if (!namesMatch(osm, agency)) continue;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = i;
+      }
+    }
+
+    if (bestIndex === -1) {
+      additions.push(agency);
+      continue;
+    }
+
+    const osm = merged[bestIndex];
+    consumed.add(osm.id);
+    const agencyFree = agency.feeStatus === 'free';
+    const osmFree = osm.feeStatus === 'free';
+    const feeStatus = agencyFree || osmFree ? 'free' : 'not_listed';
+    const feeText = agencyFree ? agency.feeText : osmFree ? osm.feeText : agency.feeText || osm.feeText;
+
+    merged[bestIndex] = {
+      ...osm,
+      ...agency,
+      id: agency.id,
+      name: agency.name || osm.name,
+      description: agency.description || osm.description,
+      accessNotes: uniq([...agency.accessNotes, ...osm.accessNotes]),
+      amenities: uniq([...agency.amenities, ...osm.amenities]),
+      restrictions: uniq([...agency.restrictions, ...osm.restrictions]),
+      officialUrl: agency.officialUrl || osm.officialUrl || '',
+      websiteUrl: agency.websiteUrl || osm.websiteUrl || '',
+      feeStatus,
+      feeText,
+      sources: uniqueBy([...agency.sources, ...osm.sources], (source) => `${source.id}:${source.recordId}`),
+    };
+  }
+
+  return [...merged.filter((site) => !consumed.has(site.id)), ...additions];
+}
+
+function publicSite(site) {
+  const { _normName, _exactName, ...rest } = site;
+  void _normName;
+  void _exactName;
+  return rest;
+}
+
+/* ------------------------------------------------------------------ */
+/* API handlers                                                        */
+/* ------------------------------------------------------------------ */
+
+function parseBbox(raw) {
+  if (typeof raw !== 'string') return null;
+  const parts = raw.split(',').map(Number);
+  if (parts.length !== 4 || parts.some((value) => !Number.isFinite(value))) return null;
+  let [w, s, e, n] = parts;
+  if (Math.abs(w) > 180 || Math.abs(e) > 180 || Math.abs(s) > 90 || Math.abs(n) > 90) return null;
+  if (w > e) [w, e] = [e, w];
+  if (s > n) [s, n] = [n, s];
+  if (e - w < 0.0001 || n - s < 0.0001) return null;
+  return { w, s, e, n };
+}
+
+async function settleSource(label, task) {
+  try {
+    const result = await task();
+    return { ok: true, ...result };
+  } catch (error) {
+    console.warn(`[freecamp] ${label} failed:`, error?.message || error);
+    return { ok: false, sites: [], rawCount: 0, error: error?.message || 'Source unavailable' };
+  }
+}
+
+async function buildSitesResponse(bbox) {
+  const fetchedAt = new Date().toISOString();
+  const { w, s, e, n } = bbox;
+  const keyBase = `${w.toFixed(3)},${s.toFixed(3)},${e.toFixed(3)},${n.toFixed(3)}`;
+  const osmKey = `osm:${keyBase}`;
+  const usfsKey = `usfs:${keyBase}`;
+  const blmKey = `blm:${keyBase}`;
+
+  const cachedOsm = getCached(osmKey);
+  const cachedUsfs = getCached(usfsKey);
+  const cachedBlm = getCached(blmKey);
+
+  const [osmResult, usfsResult, blmResult] = await Promise.all([
+    cachedOsm
+      ? Promise.resolve({ ok: true, ...cachedOsm })
+      : settleSource('OpenStreetMap', async () => {
+          const result = await fetchOsm(bbox, fetchedAt);
+          setCached(osmKey, result, 10 * 60 * 1000);
+          return result;
+        }),
+    cachedUsfs
+      ? Promise.resolve({ ok: true, ...cachedUsfs })
+      : settleSource('USFS', async () => {
+          const result = await fetchUsfs(bbox, fetchedAt);
+          setCached(usfsKey, result, 15 * 60 * 1000);
+          return result;
+        }),
+    cachedBlm
+      ? Promise.resolve({ ok: true, ...cachedBlm })
+      : settleSource('BLM', async () => {
+          const result = await fetchBlm(bbox, fetchedAt);
+          setCached(blmKey, result, 15 * 60 * 1000);
+          return result;
+        }),
+  ]);
+
+  if (!osmResult.ok && !usfsResult.ok && !blmResult.ok) {
+    const error = new Error('All campsite data sources are unavailable right now. Try again in a moment.');
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const osmSites = osmResult.sites.map((site) => ({ ...site, fetchedAt }));
+  const agencySites = [...usfsResult.sites, ...blmResult.sites].map((site) => ({ ...site, fetchedAt }));
+  const merged = mergeSites(osmSites, agencySites).map(publicSite);
+  merged.sort((a, b) => a.name.localeCompare(b.name));
+
+  const sources = [
+    {
+      id: 'osm',
+      name: 'OpenStreetMap',
+      ok: osmResult.ok,
+      rawCount: osmResult.rawCount,
+      keptCount: osmSites.length,
+      error: osmResult.ok ? undefined : osmResult.error,
+    },
+    {
+      id: 'usfs',
+      name: 'USDA Forest Service',
+      ok: usfsResult.ok,
+      rawCount: usfsResult.rawCount,
+      keptCount: usfsResult.sites.length,
+      error: usfsResult.ok ? undefined : usfsResult.error,
+    },
+    {
+      id: 'blm',
+      name: 'Bureau of Land Management',
+      ok: blmResult.ok,
+      rawCount: blmResult.rawCount,
+      keptCount: blmResult.sites.length,
+      error: blmResult.ok ? undefined : blmResult.error,
+    },
+  ];
+
+  return { sites: merged, sources, bbox: [w, s, e, n], fetchedAt };
+}
+
+function geocodeQuery(raw) {
+  return cleanSpaces(raw).slice(0, 180);
+}
+
+let nominatimQueue = Promise.resolve();
+let lastNominatimAt = 0;
+
+function runNominatim(task) {
+  const run = nominatimQueue.then(task, task);
+  nominatimQueue = run.catch(() => {});
+  return run;
+}
+
+async function geocode(rawQuery) {
+  const query = geocodeQuery(rawQuery);
+  if (query.length < 2) return [];
+  const cacheKey = `geo:${query.toLowerCase()}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const results = await runNominatim(async () => {
+    const wait = Math.max(0, 1100 - (Date.now() - lastNominatimAt));
+    if (wait > 0) await sleep(wait);
+    lastNominatimAt = Date.now();
+    const target = new URL(NOMINATIM_URL);
+    target.searchParams.set('format', 'jsonv2');
+    target.searchParams.set('q', query);
+    target.searchParams.set('countrycodes', 'us');
+    target.searchParams.set('limit', '6');
+    target.searchParams.set('addressdetails', '1');
+    target.searchParams.set('accept-language', 'en-US,en');
+    const data = await fetchJson(
+      target,
+      { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT } },
+      20000,
+    );
+    if (!Array.isArray(data)) throw new Error('Geocoder returned an unexpected response.');
+    return data.map((item) => {
+      const bbox = Array.isArray(item.boundingbox)
+        ? [Number(item.boundingbox[2]), Number(item.boundingbox[0]), Number(item.boundingbox[3]), Number(item.boundingbox[1])]
+        : null;
+      const validBbox = bbox && bbox.every(Number.isFinite) ? bbox : null;
+      const displayName = cleanSpaces(item.display_name || item.name || query);
+      return {
+        id: String(item.place_id ?? `${item.lat},${item.lon}`),
+        name: cleanSpaces(item.name || displayName.split(',')[0] || query),
+        displayName,
+        lat: Number(item.lat),
+        lon: Number(item.lon),
+        type: String(item.type || ''),
+        addresstype: String(item.addresstype || ''),
+        category: String(item.category || ''),
+        bbox: validBbox,
+      };
+    });
+  });
+
+  setCached(cacheKey, results, 24 * 60 * 60 * 1000);
+  return results;
+}
+
+/* ------------------------------------------------------------------ */
+/* HTTP server                                                         */
+/* ------------------------------------------------------------------ */
+
+export function createApiApp() {
+  const api = express.Router();
+
+  api.get('/sites', async (req, res) => {
+    const bbox = parseBbox(req.query.bbox);
+    if (!bbox) {
+      res.status(400).json({ error: 'Send a valid bbox=west,south,east,north.' });
+      return;
+    }
+    const width = bbox.e - bbox.w;
+    const height = bbox.n - bbox.s;
+    if (width * height > MAX_AREA_DEG2 || width > MAX_SPAN_DEG || height > MAX_SPAN_DEG) {
+      res.status(400).json({
+        error: 'This map view is too large. Zoom in to load campsites.',
+        code: 'AREA_TOO_LARGE',
+      });
+      return;
+    }
+    try {
+      const payload = await buildSitesResponse(bbox);
+      res.set('Cache-Control', 'no-store');
+      res.json(payload);
+    } catch (error) {
+      console.error('[freecamp] /api/sites failed:', error?.message || error);
+      if (error?.statusCode) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({ error: 'Could not load campsites. Try again.' });
+    }
+  });
+
+  api.get('/geocode', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    if (geocodeQuery(q).length < 2) {
+      res.json({ results: [] });
+      return;
+    }
+    try {
+      const results = await geocode(q);
+      res.set('Cache-Control', 'no-store');
+      res.json({ results });
+    } catch (error) {
+      console.warn('[freecamp] /api/geocode failed:', error?.message || error);
+      res.status(502).json({ error: 'Place search is unavailable right now. Try coordinates instead.' });
+    }
+  });
+
+  api.get('/health', (_req, res) => {
+    res.json({ ok: true, service: 'freecamp' });
+  });
+
+  return api;
+}
+
+async function start() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+  app.use('/api', createApiApp());
+
+  if (IS_DEV) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      root: ROOT,
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    if (!fs.existsSync(path.join(DIST, 'index.html'))) {
+      console.error('No production build found. Run "npm run build" first.');
+      process.exit(1);
+    }
+    app.get('/sw.js', (_req, res) => {
+      res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.set('Service-Worker-Allowed', '/');
+      res.type('application/javascript');
+      res.sendFile(path.join(DIST, 'sw.js'));
+    });
+    app.get('/manifest.webmanifest', (_req, res) => {
+      res.type('application/manifest+json');
+      res.set('Cache-Control', 'public, max-age=3600');
+      res.sendFile(path.join(DIST, 'manifest.webmanifest'));
+    });
+    app.use(express.static(DIST, { maxAge: '1h', index: false }));
+    app.get(/^(?!\/api\/).*/, (_req, res) => {
+      res.sendFile(path.join(DIST, 'index.html'));
+    });
+  }
+
+  // Keep bad requests small and return JSON for API errors.
+  app.use((error, _req, res, next) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    if (error?.type === 'entity.too.large' || error?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Bad request.' });
+      return;
+    }
+    next(error);
+  });
+
+  app.listen(PORT, '0.0.0.0', () => {
+    const mode = IS_DEV ? 'development' : 'production';
+    console.log(`Freecamp (${mode}) is running at http://localhost:${PORT}`);
+  });
+}
+
+if (process.env.FREECAMP_NO_START !== '1') {
+  start().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

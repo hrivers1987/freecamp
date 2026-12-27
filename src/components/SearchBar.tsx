@@ -1,0 +1,227 @@
+import { useEffect, useRef, useState } from 'react';
+import type { GeocodeResult } from '../types';
+import { fetchGeocode } from '../lib/api';
+import { isInUnitedStates, parseCoordinates } from '../lib/geo';
+import { CloseIcon, CrosshairIcon, SearchIcon } from './Icons';
+
+interface SearchBarProps {
+  onPickPlace: (result: GeocodeResult) => void;
+  onPickCoordinates: (lat: number, lng: number) => void;
+  onNearMe: () => void;
+  geoBusy: boolean;
+}
+
+export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy }: SearchBarProps) {
+  const [query, setQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<GeocodeResult[]>([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const sequenceRef = useRef(0);
+  const pickedValueRef = useRef<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const text = query.trim();
+  const hasCoordinates = parseCoordinates(text) !== null;
+
+  useEffect(() => {
+    if (pickedValueRef.current !== null && pickedValueRef.current === text) {
+      return undefined;
+    }
+    pickedValueRef.current = null;
+    const sequence = ++sequenceRef.current;
+    setError('');
+
+    if (text.length < 2) {
+      setSuggestions([]);
+      setLoading(false);
+      setOpen(false);
+      return undefined;
+    }
+    if (parseCoordinates(text)) {
+      setSuggestions([]);
+      setLoading(false);
+      setOpen(false);
+      return undefined;
+    }
+
+    setLoading(true);
+    const timer = window.setTimeout(() => {
+      fetchGeocode(text)
+        .then((results) => {
+          if (sequence !== sequenceRef.current) return;
+          setSuggestions(results);
+          setLoading(false);
+          setOpen(true);
+          if (results.length === 0) setError('No places found in the United States.');
+        })
+        .catch((err: Error) => {
+          if (sequence !== sequenceRef.current) return;
+          setSuggestions([]);
+          setLoading(false);
+          setError(err.message || 'Place search is unavailable right now.');
+        });
+    }, 420);
+
+    return () => window.clearTimeout(timer);
+  }, [text, hasCoordinates]);
+
+  function pickPlace(result: GeocodeResult) {
+    pickedValueRef.current = result.name;
+    sequenceRef.current += 1;
+    setQuery(result.name);
+    setSuggestions([]);
+    setOpen(false);
+    setLoading(false);
+    setError('');
+    onPickPlace(result);
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitSearch();
+  }
+
+  async function submitSearch() {
+    const input = text;
+
+    const coords = parseCoordinates(input);
+    if (coords) {
+      if (!isInUnitedStates(coords.lat, coords.lng)) {
+        setError('Those coordinates are outside the United States.');
+        setSuggestions([]);
+        setOpen(false);
+        return;
+      }
+      sequenceRef.current += 1;
+      setSuggestions([]);
+      setOpen(false);
+      setLoading(false);
+      setError('');
+      onPickCoordinates(coords.lat, coords.lng);
+      return;
+    }
+
+    if (input.length < 2) {
+      setError('Type a place name or coordinates like 38.57, -109.55.');
+      return;
+    }
+    if (suggestions.length > 0) {
+      pickPlace(suggestions[0]);
+      return;
+    }
+
+    const sequence = ++sequenceRef.current;
+    setLoading(true);
+    setError('');
+    try {
+      const results = await fetchGeocode(input);
+      if (sequence !== sequenceRef.current) return;
+      setLoading(false);
+      if (results.length > 0) {
+        pickPlace(results[0]);
+      } else {
+        setSuggestions([]);
+        setOpen(true);
+        setError('No places found in the United States.');
+      }
+    } catch (err) {
+      if (sequence !== sequenceRef.current) return;
+      setLoading(false);
+      setError((err as Error).message || 'Place search is unavailable right now.');
+    }
+  }
+
+  function clearQuery() {
+    pickedValueRef.current = null;
+    sequenceRef.current += 1;
+    setQuery('');
+    setSuggestions([]);
+    setOpen(false);
+    setLoading(false);
+    setError('');
+    inputRef.current?.focus();
+  }
+
+  const showSuggestions = open && suggestions.length > 0 && !loading;
+
+  return (
+    <div className="search-box">
+      <form className="search-form" onSubmit={handleSubmit} role="search">
+        <div className="search-field">
+          <SearchIcon size={19} className="search-field__icon" />
+          <input
+            ref={inputRef}
+            type="text"
+            className="search-input"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void submitSearch();
+              }
+            }}
+            onFocus={() => {
+              if (suggestions.length > 0 && text.length >= 2) setOpen(true);
+            }}
+            onBlur={() => window.setTimeout(() => setOpen(false), 140)}
+            placeholder="Place or lat, lon"
+            aria-label="Search by place name or coordinates"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="search"
+            role="combobox"
+            aria-expanded={showSuggestions}
+            aria-autocomplete="list"
+            aria-controls="place-suggestions"
+          />
+          {loading && <span className="search-spinner" aria-label="Searching" />}
+          {!loading && query.length > 0 && (
+            <button type="button" className="search-clear" onClick={clearQuery} aria-label="Clear search">
+              <CloseIcon size={16} />
+            </button>
+          )}
+        </div>
+        <button
+          type="submit"
+          className="near-me-btn"
+          onClick={(event) => {
+            // A click on "Near me" should locate the user, not submit the search text.
+            event.preventDefault();
+            onNearMe();
+          }}
+          disabled={geoBusy}
+          aria-busy={geoBusy}
+        >
+          <CrosshairIcon size={19} className={geoBusy ? 'spin-slow' : undefined} />
+          <span>Near me</span>
+        </button>
+      </form>
+
+      {error && <p className="search-error" role="alert">{error}</p>}
+
+      {showSuggestions && (
+        <ul className="suggestions" id="place-suggestions" role="listbox" aria-label="Place suggestions">
+          {suggestions.map((result, index) => (
+            <li key={result.id} role="option" aria-selected={index === 0}>
+              <button
+                type="button"
+                className="suggestion"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => pickPlace(result)}
+              >
+                <span className="suggestion__icon"><SearchIcon size={16} /></span>
+                <span className="suggestion__text">
+                  <strong>{result.name}</strong>
+                  <span>{result.displayName}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

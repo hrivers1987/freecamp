@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import type { Site } from '../types';
+import {
+  CAMP_SHORT,
+  LAND_COLORS,
+  LAND_SHORT,
+  directionsUrl,
+  formatCoords,
+  formatFetchedDate,
+  hostname,
+  sourceLabel,
+} from '../lib/format';
+import {
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  DirectionsIcon,
+  ExternalIcon,
+  HeartIcon,
+  InfoIcon,
+} from './Icons';
+
+interface DetailsPanelProps {
+  site: Site;
+  saved: boolean;
+  onClose: () => void;
+  onToggleSave: (site: Site) => void;
+}
+
+function fallbackCopy(text: string): boolean {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(area);
+  return ok;
+}
+
+function ExternalLink({
+  href,
+  children,
+  className = 'link-btn',
+}: {
+  href: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  if (!href) return null;
+  return (
+    <a className={className} href={href} target="_blank" rel="noopener noreferrer">
+      <span>{children}</span>
+      <ExternalIcon size={15} />
+    </a>
+  );
+}
+
+export function DetailsPanel({ site, saved, onClose, onToggleSave }: DetailsPanelProps) {
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      previousFocus?.focus?.({ preventScroll: true });
+    };
+  }, []);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [site.id]);
+
+  const coordinatesText = `${site.lat.toFixed(6)}, ${site.lng.toFixed(6)}`;
+  const displayOfficial = site.officialUrl || site.websiteUrl;
+  const websiteIsOfficial = Boolean(site.officialUrl);
+  const officialLabel = websiteIsOfficial ? 'Official agency page' : 'Website listed in source';
+  const officialNote = site.officialUrl
+    ? site.sources.some((source) => source.id === 'usfs' || source.id === 'blm')
+      ? 'Published by the managing agency.'
+      : ''
+    : 'This link comes from OpenStreetMap. It is not confirmed as an official page.';
+
+  async function copyCoordinates() {
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(coordinatesText);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) ok = fallbackCopy(coordinatesText);
+    if (ok) {
+      setCopied(true);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  return (
+    <aside className="details-panel" role="dialog" aria-modal="true" aria-label={`${site.name} details`}>
+      <header className="details-head">
+        <button ref={closeRef} type="button" className="details-close" onClick={onClose} aria-label="Close campsite details">
+          <CloseIcon size={21} />
+          <span>Close</span>
+        </button>
+        <button
+          type="button"
+          className={`details-save${saved ? ' details-save--active' : ''}`}
+          onClick={() => onToggleSave(site)}
+          aria-pressed={saved}
+        >
+          <HeartIcon size={19} filled={saved} />
+          <span>{saved ? 'Saved' : 'Save site'}</span>
+        </button>
+      </header>
+
+      <div className="details-scroll">
+        <div className="details-hero">
+          <div className="details-badges">
+            <span
+              className="land-badge"
+              style={{ '--badge-color': LAND_COLORS[site.landType] } as CSSProperties}
+            >
+              <span className="land-badge__dot" />
+              {LAND_SHORT[site.landType]}
+            </span>
+            <span className="mini-badge mini-badge--plain">{CAMP_SHORT[site.campType]}</span>
+            <span className={`mini-badge ${site.feeStatus === 'free' ? 'mini-badge--free' : 'mini-badge--muted'}`}>
+              {site.feeStatus === 'free' ? 'Free listed' : 'Fee not listed'}
+            </span>
+          </div>
+          <h1>{site.name}</h1>
+          <p className="details-agency">{site.agency}</p>
+        </div>
+
+        <div className="details-actions">
+          <a
+            className="btn btn--primary btn--grow"
+            href={directionsUrl(site)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <DirectionsIcon size={19} />
+            Directions
+          </a>
+          <button type="button" className="btn btn--secondary" onClick={copyCoordinates}>
+            {copied ? <CheckIcon size={18} /> : <CopyIcon size={18} />}
+            {copied ? 'Copied' : 'Copy coordinates'}
+          </button>
+        </div>
+
+        <section className="detail-section" aria-labelledby="facts-heading">
+          <h2 id="facts-heading">Site facts</h2>
+          <dl className="facts">
+            <div className="fact">
+              <dt>Managing agency</dt>
+              <dd>{site.agency}</dd>
+            </div>
+            <div className="fact">
+              <dt>Land type</dt>
+              <dd>{LAND_SHORT[site.landType]}</dd>
+            </div>
+            <div className="fact">
+              <dt>Camp type</dt>
+              <dd>{site.campLabel}</dd>
+            </div>
+            <div className="fact">
+              <dt>Fee</dt>
+              <dd>{site.feeText}</dd>
+            </div>
+            <div className="fact">
+              <dt>Coordinates</dt>
+              <dd className="fact__coords">{formatCoords(site.lat, site.lng, 5)}</dd>
+            </div>
+          </dl>
+          {site.landType === 'unknown' && (
+            <p className="inline-note">
+              The source does not list a land manager for this site. Check who manages the land before you camp.
+            </p>
+          )}
+        </section>
+
+        {site.description && (
+          <section className="detail-section" aria-labelledby="about-heading">
+            <h2 id="about-heading">About this site</h2>
+            <p className="detail-text detail-text--preline">{site.description}</p>
+          </section>
+        )}
+
+        {site.accessNotes.length > 0 && (
+          <section className="detail-section" aria-labelledby="access-heading">
+            <h2 id="access-heading">Access &amp; drive notes</h2>
+            <ul className="note-list">
+              {site.accessNotes.map((note, index) => (
+                <li key={`${index}-${note.slice(0, 24)}`}>
+                  <span className="detail-text detail-text--preline">{note}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {site.amenities.length > 0 && (
+          <section className="detail-section" aria-labelledby="amenities-heading">
+            <h2 id="amenities-heading">Amenities &amp; facilities</h2>
+            <ul className="amenity-list">
+              {site.amenities.map((amenity, index) => (
+                <li key={`${index}-${amenity.slice(0, 24)}`}>
+                  <span className="amenity-dot" />
+                  <span>{amenity}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {site.restrictions.length > 0 && (
+          <section className="detail-section" aria-labelledby="rules-heading">
+            <h2 id="rules-heading">Rules &amp; restrictions</h2>
+            {site.restrictions.map((rule, index) => (
+              <p className="detail-text detail-text--preline" key={`${index}-${rule.slice(0, 24)}`}>
+                {rule}
+              </p>
+            ))}
+          </section>
+        )}
+
+        {displayOfficial && (
+          <section className="detail-section" aria-labelledby="official-heading">
+            <h2 id="official-heading">{websiteIsOfficial ? 'Official page' : 'Website'}</h2>
+            <ExternalLink href={displayOfficial}>{officialLabel}</ExternalLink>
+            <p className="inline-note">
+              {hostname(displayOfficial)}
+              {officialNote ? ` · ${officialNote}` : ''}
+            </p>
+          </section>
+        )}
+
+        <section className="detail-section source-section" aria-labelledby="source-heading">
+          <h2 id="source-heading">Data source</h2>
+          <ul className="source-list">
+            {site.sources.map((source) => (
+              <li key={`${source.id}-${source.recordId}`}>
+                <ExternalLink href={source.url}>{sourceLabel(source)}</ExternalLink>
+              </li>
+            ))}
+          </ul>
+          {site.sources.length === 0 && <p className="inline-note">Source record not stored for this site.</p>}
+          {site.sources.length > 1 && (
+            <p className="inline-note">This site appears in more than one source. Details are combined.</p>
+          )}
+          <p className="source-date">
+            Fetched {formatFetchedDate(site.fetchedAt)}. Details are copied from the source. Fields the source did
+            not list are marked as not listed.
+          </p>
+        </section>
+
+        <div className="reminder reminder--detail">
+          <InfoIcon size={19} />
+          <p>
+            <strong>Before you go:</strong> data can be incomplete or out of date. Check current fees, land
+            rules, closures, road conditions, and fire bans. A pin does not guarantee that camping is allowed.
+          </p>
+        </div>
+      </div>
+    </aside>
+  );
+}
