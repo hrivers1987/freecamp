@@ -560,7 +560,7 @@ async function fetchUsfs(bbox, fetchedAt) {
       campType,
       campLabel: CAMP_LABELS[campType],
       feeStatus: 'free',
-      feeText: freeText ? feeTextRaw : 'No fee listed (per USFS fee flag)',
+      feeText: freeText && feeTextRaw.length <= 120 ? feeTextRaw : 'No fee listed (per USFS fee flag)',
       description,
       accessNotes: uniq(accessNotes),
       amenities: uniq(amenities),
@@ -682,7 +682,7 @@ async function fetchBlm(bbox, fetchedAt) {
       campType,
       campLabel: CAMP_LABELS[campType],
       feeStatus: freeText ? 'free' : 'not_listed',
-      feeText: freeText ? feeTextRaw : 'Fee not listed in source',
+      feeText: freeText && feeTextRaw.length <= 140 ? feeTextRaw : 'Fee not listed in source',
       description,
       accessNotes: uniq(accessNotes),
       amenities: uniq(amenities),
@@ -1034,7 +1034,7 @@ function normalizeName(name) {
     .normalize('NFKD')
     .replace(/[^a-z0-9 ]/g, ' ')
     .replace(
-      /\b(the|at|free|dispersed|camping|campsite|campsites|campground|campgrounds|designated|recreation|area|site|sites|group|overnight|hiker|biker|hbo)\b/g,
+      /\b(the|and|of|at|free|dispersed|camping|campsite|campsites|campground|campgrounds|designated|recreation|area|site|sites|group|overnight|hiker|biker|hbo)\b/g,
       ' ',
     )
     .replace(/\s+/g, ' ')

@@ -565,8 +565,8 @@ export default function App() {
       onBoundsChange={handleBoundsChange}
       onViewChange={handleViewChange}
       onUserMove={handleUserMove}
-      initialCenter={initialView ? [initialView.lat, initialView.lng] : INITIAL_CENTER}
-      initialZoom={initialView?.zoom ?? INITIAL_ZOOM}
+      initialCenter={[viewCenterRef.current.lat, viewCenterRef.current.lng]}
+      initialZoom={viewCenterRef.current.zoom}
     />
   );
 
