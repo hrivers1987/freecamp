@@ -465,6 +465,15 @@ function usfsCampType(siteType, name, description) {
   return 'campground';
 }
 
+function feeDisplayText(rawText, freeText, fallback) {
+  if (!freeText) return fallback;
+  const explicitFeePhrase =
+    /\b(no\s+fees?|fee[- ]free|no\s+cost|no\s+charge|free\s+of\s+charge|free\s+camping|free\s+fee|no\s+fee\s+(?:is\s+)?(?:required|charged))\b/i.test(
+      rawText,
+    );
+  return explicitFeePhrase || rawText.length <= 40 ? rawText : fallback;
+}
+
 function cleanOptional(value) {
   const text = cleanHtml(value, { maxLength: 600 });
   if (!text) return '';
@@ -560,7 +569,7 @@ async function fetchUsfs(bbox, fetchedAt) {
       campType,
       campLabel: CAMP_LABELS[campType],
       feeStatus: 'free',
-      feeText: freeText && feeTextRaw.length <= 120 ? feeTextRaw : 'No fee listed (per USFS fee flag)',
+      feeText: feeDisplayText(feeTextRaw, freeText, 'No fee listed (per USFS fee flag)'),
       description,
       accessNotes: uniq(accessNotes),
       amenities: uniq(amenities),
@@ -682,7 +691,7 @@ async function fetchBlm(bbox, fetchedAt) {
       campType,
       campLabel: CAMP_LABELS[campType],
       feeStatus: freeText ? 'free' : 'not_listed',
-      feeText: freeText && feeTextRaw.length <= 140 ? feeTextRaw : 'Fee not listed in source',
+      feeText: feeDisplayText(feeTextRaw, freeText, 'Fee not listed in source'),
       description,
       accessNotes: uniq(accessNotes),
       amenities: uniq(amenities),
@@ -780,7 +789,7 @@ async function fetchUsfsDispersed(bbox, fetchedAt) {
       campType: 'dispersed',
       campLabel: CAMP_LABELS.dispersed,
       feeStatus: freeText ? 'free' : 'not_listed',
-      feeText: freeText ? feeRaw : 'Fee not listed (USFS dispersed camping area)',
+      feeText: feeDisplayText(feeRaw, freeText, 'Fee not listed (USFS dispersed camping area)'),
       description,
       accessNotes: uniq(accessNotes),
       amenities: [],
