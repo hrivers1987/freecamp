@@ -45,8 +45,8 @@ function pinIcon(site: Pick<Site, 'landType'>, selected: boolean, custom = false
   return L.divIcon({
     className: 'fc-pin-wrap',
     html: `<div class="fc-pin${selected ? ' fc-pin--selected' : ''}${custom ? ' fc-pin--custom' : ''}" style="--pin-color:${color}"><span class="fc-pin__head">${TENT_SVG}</span><span class="fc-pin__tip"></span></div>`,
-    iconSize: [36, 46],
-    iconAnchor: [18, 46],
+    iconSize: [44, 46],
+    iconAnchor: [22, 46],
   });
 }
 
@@ -411,8 +411,8 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
         icon: L.divIcon({
           className: 'fc-pin-wrap',
           html: `<div class="fc-pin fc-pin--custom fc-pin--selected fc-pin--pending" style="--pin-color:${USER_PIN_COLOR}"><span class="fc-pin__head">${TENT_SVG}</span><span class="fc-pin__tip"></span></div>`,
-          iconSize: [36, 46],
-          iconAnchor: [18, 46],
+          iconSize: [44, 46],
+          iconAnchor: [22, 46],
         }),
         title: 'New campsite pin',
         interactive: false,

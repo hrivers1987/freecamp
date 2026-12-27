@@ -19,6 +19,7 @@ export interface OfflinePack {
   minZoom: number;
   maxZoom: number;
   tileUrls: string[];
+  siteCount?: number;
   createdAt: string;
 }
 

@@ -112,6 +112,7 @@ export function OfflinePanel({
         minZoom: plan.minZoom,
         maxZoom: plan.maxZoom,
         tileUrls: plan.tileUrls,
+        siteCount: sites.length,
         createdAt: new Date().toISOString(),
       };
       const next = [pack, ...packs];
@@ -249,8 +250,11 @@ export function OfflinePanel({
                   <span>
                     <strong>{pack.name}</strong>
                     <em>
-                      {LAYER_LABELS[pack.layer] || pack.layer} · {pack.tileUrls.length} tiles ·{' '}
-                      {formatPackDate(pack.createdAt)}
+                      {LAYER_LABELS[pack.layer] || pack.layer} · {pack.tileUrls.length} tiles
+                      {typeof pack.siteCount === 'number'
+                        ? ` · ${pack.siteCount} ${pack.siteCount === 1 ? 'campsite' : 'campsites'}`
+                        : ''}{' '}
+                      · {formatPackDate(pack.createdAt)}
                     </em>
                   </span>
                   <button type="button" className="text-btn" onClick={() => void removePack(pack)} disabled={busy}>

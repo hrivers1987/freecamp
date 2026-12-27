@@ -1861,7 +1861,7 @@ a {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  width: 36px;
+  width: 44px;
   height: 46px;
   filter: drop-shadow(0 2px 3px rgba(15, 30, 22, 0.35));
   transform-origin: 50% 100%;
@@ -2970,6 +2970,39 @@ a {
   }
 
   .sheet-hint {
+    display: none;
+  }
+
+  /* Short landscape phones have a narrow map strip. Lay the map controls in one row above the
+     attribution line, and hide the zoom buttons (pinch still zooms). */
+  .app--mobile .map-tools {
+    flex-direction: row;
+    align-items: center;
+    bottom: calc(var(--sheet-h, 180px) + 24px);
+    gap: 5px;
+  }
+
+  .app--mobile .map-add-btn {
+    bottom: calc(var(--sheet-h, 180px) + 24px);
+    padding: 0 9px;
+    font-size: 0.8rem;
+  }
+
+  .app--mobile .layer-btn {
+    padding: 0 8px;
+    font-size: 0.78rem;
+  }
+
+  .app--mobile .map-offline-btn {
+    padding: 0 9px;
+    font-size: 0.78rem;
+  }
+
+  .app--mobile .map-hint {
+    bottom: calc(var(--sheet-h, 180px) + 76px);
+  }
+
+  .app--mobile .leaflet-right .leaflet-control-zoom {
     display: none;
   }
 }
