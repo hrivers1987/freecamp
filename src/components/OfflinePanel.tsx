@@ -3,6 +3,7 @@ import type { BBox, MapLayer, Site } from '../types';
 import { LAYER_LABELS } from '../lib/mapLayers';
 import {
   type OfflinePack,
+  clearOfflineSites,
   deletePackTiles,
   downloadPackTiles,
   estimatePackMegabytes,
@@ -65,7 +66,7 @@ export function OfflinePanel({ bbox, zoom, layer, sites, areaLabel, online, onCl
       );
       if (controller.signal.aborted) return;
       if (result.stored === 0) {
-        setError('Could not save the map. Check your connection and try again.');
+        setError('Could not save the map. Check your connection and phone storage, then try again.');
         return;
       }
       const pack: OfflinePack = {
@@ -92,7 +93,7 @@ export function OfflinePanel({ bbox, zoom, layer, sites, areaLabel, online, onCl
         );
       }
     } catch {
-      setError('Could not save the map. Check your connection and try again.');
+      setError('Could not save the map. Check your connection and phone storage, then try again.');
     } finally {
       abortRef.current = null;
       setBusy(false);
@@ -106,6 +107,7 @@ export function OfflinePanel({ bbox, zoom, layer, sites, areaLabel, online, onCl
     const next = packs.filter((item) => item.id !== pack.id);
     setPacks(next);
     savePacks(next);
+    if (next.length === 0) clearOfflineSites();
     setMessage('Offline map removed.');
   }
 

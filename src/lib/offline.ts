@@ -1,5 +1,6 @@
 import type { BBox, MapLayer, Site } from '../types';
 import { MAP_LAYERS, tileUrl } from './mapLayers';
+import { normalizeSite } from './storage';
 
 export const TILE_CACHE = 'freecamp-tiles-v1';
 export const PACKS_KEY = 'freecamp.offline.packs.v1';
@@ -185,15 +186,38 @@ export function saveOfflineSites(sites: Site[], bbox: [number, number, number, n
   }
 }
 
+export function clearOfflineSites(): void {
+  try {
+    window.localStorage.removeItem(OFFLINE_SITES_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function loadOfflineSites(): OfflineSites | null {
   try {
     const raw = window.localStorage.getItem(OFFLINE_SITES_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as OfflineSites;
+    const parsed = JSON.parse(raw) as Partial<OfflineSites>;
     if (!parsed || !Array.isArray(parsed.sites)) return null;
-    const sites = parsed.sites.filter((site) => site.custom === true || site.feeStatus === 'free');
+    const bbox = parsed.bbox;
+    if (
+      !Array.isArray(bbox) ||
+      bbox.length !== 4 ||
+      bbox.some((value) => typeof value !== 'number' || !Number.isFinite(value))
+    ) {
+      return null;
+    }
+    const sites = parsed.sites
+      .map(normalizeSite)
+      .filter((site): site is Site => site !== null)
+      .filter((site) => site.custom === true || site.feeStatus === 'free');
     if (sites.length === 0) return null;
-    return { ...parsed, sites };
+    return {
+      bbox: bbox as [number, number, number, number],
+      sites,
+      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
+    };
   } catch {
     return null;
   }

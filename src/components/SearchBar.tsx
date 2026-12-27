@@ -179,7 +179,7 @@ export function SearchBar({ onPickPlace, onPickCoordinates, onNearMe, geoBusy, o
               if (suggestions.length > 0 && text.length >= 2) setOpen(true);
             }}
             onBlur={() => window.setTimeout(() => setOpen(false), 140)}
-            placeholder={offline ? 'Offline. Saved places still work' : 'Place or lat, lon'}
+            placeholder={offline ? 'Offline. Use Saved and My pins' : 'Place or lat, lon'}
             disabled={offline}
             aria-label="Search by place name or coordinates"
             autoComplete="off"

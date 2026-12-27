@@ -1674,6 +1674,29 @@ async function wikipediaGeocode(query) {
     .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
 }
 
+function isInUnitedStates(lat, lng) {
+  const inLower48 = lat >= 24 && lat <= 50.5 && lng >= -125.5 && lng <= -66.5;
+  const inAlaska = lat >= 50.5 && lat <= 72.5 && ((lng >= -180 && lng <= -128) || (lng >= 170 && lng <= 180));
+  const inHawaii = lat >= 18 && lat <= 23.5 && lng >= -161.5 && lng <= -154;
+  const inPuertoRico = lat >= 17.5 && lat <= 18.7 && lng >= -67.9 && lng <= -65.1;
+  return inLower48 || inAlaska || inHawaii || inPuertoRico;
+}
+
+// Keep place search inside the United States and remove repeated listings of the same place.
+function cleanGeocodeResults(results) {
+  const seen = new Set();
+  const kept = [];
+  for (const item of results) {
+    if (!item || !Number.isFinite(item.lat) || !Number.isFinite(item.lon)) continue;
+    if (!isInUnitedStates(item.lat, item.lon)) continue;
+    const key = `${cleanSpaces(item.name).toLowerCase()}|${cleanSpaces(item.displayName).toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(item);
+  }
+  return kept;
+}
+
 const GEOCODERS = [
   ['OpenStreetMap Nominatim', nominatimGeocode],
   ['ArcGIS', arcgisGeocode],
@@ -1707,7 +1730,7 @@ async function geocode(rawQuery) {
   // A service answered with an empty list: the place was simply not found.
   if (!results && !answered) throw new Error('All place search services failed.');
 
-  const finalResults = results || [];
+  const finalResults = cleanGeocodeResults(results || []);
   setCached(cacheKey, finalResults, finalResults.length > 0 ? 24 * 60 * 60 * 1000 : 5 * 60 * 1000);
   return finalResults;
 }

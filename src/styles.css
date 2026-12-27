@@ -1923,6 +1923,12 @@ a {
   cursor: crosshair;
 }
 
+/* In add mode a tap should place the new pin, even when it lands on a pin or cluster. */
+.map-canvas--adding .fc-pin-wrap,
+.map-canvas--adding .fc-cluster-wrap {
+  pointer-events: none !important;
+}
+
 .map-tools {
   position: absolute;
   bottom: calc(max(24px, env(safe-area-inset-bottom)) + 26px);
@@ -2753,9 +2759,73 @@ a {
   .offline-panel__packs li em {
     font-size: 0.78rem;
   }
+
+  .search-clear {
+    right: 2px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .search-field .search-input {
+    padding-right: 48px;
+  }
+
+  .text-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: 0.84rem;
+  }
+
+  .link-btn,
+  .source-list .link-btn {
+    min-height: 44px;
+    font-size: 0.92rem;
+  }
+
+  .offline-badge {
+    max-width: calc(100vw - 20px);
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+    border-radius: 14px;
+  }
+}
+
+@media (max-width: 360px) {
+  .mobile-top {
+    padding-right: max(8px, env(safe-area-inset-right));
+    padding-left: max(8px, env(safe-area-inset-left));
+  }
+
+  .layer-btn {
+    padding: 0 7px;
+    font-size: 0.78rem;
+  }
+
+  .map-offline-btn {
+    padding: 0 10px;
+    font-size: 0.8rem;
+  }
+
+  .app--mobile .map-add-btn {
+    padding: 0 9px;
+    font-size: 0.8rem;
+  }
+
+  .results-panel--sheet .tab {
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 0.84rem;
+  }
 }
 
 @media (max-height: 560px) and (max-width: 899px) {
+  .first-tip {
+    display: none;
+  }
+
   .brand--compact .brand__tag {
     display: none;
   }

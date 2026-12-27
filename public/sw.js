@@ -64,6 +64,12 @@ async function precacheShell() {
   await cache.put('/', pageResponse.clone());
 
   const assetUrls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((match) => match[1]);
+  // Drop old app files from earlier deploys so the offline cache does not keep growing.
+  const keepAssets = new Set(assetUrls);
+  for (const request of await cache.keys()) {
+    const path = new URL(request.url).pathname;
+    if (path.startsWith('/assets/') && !keepAssets.has(path)) await cache.delete(request);
+  }
   await Promise.all(assetUrls.map((url) => cacheUrl(cache, url)));
   await Promise.allSettled(SHELL_FILES.map((url) => cacheUrl(cache, url)));
 }

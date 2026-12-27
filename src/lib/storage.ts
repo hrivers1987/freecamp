@@ -35,7 +35,7 @@ function normalizeSource(value: unknown): SiteSource | null {
   };
 }
 
-function normalizeSite(value: unknown): Site | null {
+export function normalizeSite(value: unknown): Site | null {
   if (!value || typeof value !== 'object') return null;
   const site = value as Record<string, unknown>;
   if (typeof site.id !== 'string' || !site.id) return null;
@@ -52,6 +52,9 @@ function normalizeSite(value: unknown): Site | null {
     name: site.name,
     lat: site.lat,
     lng: site.lng,
+    ...(typeof site.elevationFt === 'number' && Number.isFinite(site.elevationFt)
+      ? { elevationFt: site.elevationFt }
+      : {}),
     landType: landType as Site['landType'],
     landLabel: typeof site.landLabel === 'string' ? site.landLabel : 'Land manager not listed',
     agency: typeof site.agency === 'string' ? site.agency : 'Not listed in source',
@@ -159,12 +162,20 @@ export function loadView(): SavedView | null {
     const view = JSON.parse(raw) as Partial<SavedView>;
     if (typeof view.lat !== 'number' || typeof view.lng !== 'number' || typeof view.zoom !== 'number') return null;
     if (!Number.isFinite(view.lat) || !Number.isFinite(view.lng) || !Number.isFinite(view.zoom)) return null;
+    const landFilter =
+      view.landFilter === 'all' || (typeof view.landFilter === 'string' && LAND_TYPES.has(view.landFilter))
+        ? (view.landFilter as LandFilter)
+        : 'all';
+    const campFilter =
+      view.campFilter === 'all' || (typeof view.campFilter === 'string' && CAMP_TYPES.has(view.campFilter))
+        ? (view.campFilter as CampFilter)
+        : 'all';
     return {
       lat: view.lat,
       lng: view.lng,
       zoom: view.zoom,
-      landFilter: (view.landFilter as LandFilter) || 'all',
-      campFilter: (view.campFilter as CampFilter) || 'all',
+      landFilter,
+      campFilter,
       sortBy: view.sortBy === 'name' ? 'name' : 'nearest',
       areaLabel: typeof view.areaLabel === 'string' ? view.areaLabel : '',
     };

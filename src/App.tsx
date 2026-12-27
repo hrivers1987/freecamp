@@ -103,7 +103,6 @@ export default function App() {
   const mapRef = useRef<MapHandle>(null);
   const initialViewRef = useRef(loadView());
   const initialView = initialViewRef.current;
-  const offlineSitesRef = useRef(loadOfflineSites());
   const viewCenterRef = useRef({
     lat: initialView?.lat ?? INITIAL_CENTER[0],
     lng: initialView?.lng ?? INITIAL_CENTER[1],
@@ -143,7 +142,12 @@ export default function App() {
 
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ text: string; key: number } | null>(null);
+  const toastKeyRef = useRef(0);
+  const showToast = useCallback((text: string) => {
+    toastKeyRef.current += 1;
+    setToast({ text, key: toastKeyRef.current });
+  }, []);
 
   /* ----------------------------- saved list ----------------------------- */
 
@@ -208,6 +212,8 @@ export default function App() {
       if (!value) {
         setSelected(null);
         setPreviewSite(null);
+        // The list covers the map on phones, so close it before asking for a map tap.
+        setSheetExpanded(false);
       }
       return !value;
     });
@@ -224,8 +230,11 @@ export default function App() {
     setPins((previous) =>
       previous.map((item) => (item.id === site.id ? { ...item, lat: point.lat, lng: point.lng } : item)),
     );
-    setToast(`Moved ${site.name}`);
-  }, []);
+    setSaved((previous) =>
+      previous.map((item) => (item.id === site.id ? { ...item, lat: point.lat, lng: point.lng } : item)),
+    );
+    showToast(`Moved ${site.name}`);
+  }, [showToast]);
 
   const savePin = useCallback(
     (name: string, notes: string) => {
@@ -234,8 +243,11 @@ export default function App() {
         setPins((previous) =>
           previous.map((item) => (item.id === targetId ? { ...item, name, description: notes } : item)),
         );
+        setSaved((previous) =>
+          previous.map((item) => (item.id === targetId ? { ...item, name, description: notes } : item)),
+        );
         setEditingPin(null);
-        setToast('Pin updated');
+        showToast('Pin updated');
         return;
       }
       if (!pendingPin) return;
@@ -264,18 +276,19 @@ export default function App() {
       setPins((previous) => [site, ...previous]);
       setPendingPin(null);
       setSelected(site);
-      setToast(`Pin saved: ${site.name}`);
+      showToast(`Pin saved: ${site.name}`);
     },
-    [pendingPin, editingPin],
+    [pendingPin, editingPin, showToast],
   );
 
   const deletePin = useCallback(
     (site: Site) => {
       setPins((previous) => previous.filter((item) => item.id !== site.id));
+      setSaved((previous) => previous.filter((item) => item.id !== site.id));
       setSelected((previous) => (previous?.id === site.id ? null : previous));
-      setToast(`Removed ${site.name}`);
+      showToast(`Removed ${site.name}`);
     },
-    [],
+    [showToast],
   );
 
   const toggleSave = useCallback(
@@ -283,22 +296,27 @@ export default function App() {
       const exists = saved.some((item) => item.id === site.id);
       if (exists) {
         setSaved(saved.filter((item) => item.id !== site.id));
-        setToast(`Removed ${site.name} from saved`);
+        showToast(`Removed ${site.name} from saved`);
       } else {
         setSaved([site, ...saved]);
-        setToast(`Saved ${site.name}`);
+        showToast(`Saved ${site.name}`);
       }
     },
-    [saved],
+    [saved, showToast],
   );
 
   /* ------------------------------- toast -------------------------------- */
 
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 3200);
+    const timer = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // Close a pin preview card when the mobile list opens over the map.
+  useEffect(() => {
+    if (sheetExpanded) setPreviewSite(null);
+  }, [sheetExpanded]);
 
   /* --------------------------- load campsites --------------------------- */
 
@@ -338,9 +356,24 @@ export default function App() {
             return;
           }
           // No connection, or the server could not be reached: use the offline pack if there is one.
-          const offlineData = offlineSitesRef.current;
-          if (offlineData) {
-            setSites(offlineData.sites.filter(isFreeListed));
+          const offlineData = loadOfflineSites();
+          const packOverlapsView = Boolean(
+            offlineData &&
+              bbox.w <= offlineData.bbox[2] &&
+              bbox.e >= offlineData.bbox[0] &&
+              bbox.s <= offlineData.bbox[3] &&
+              bbox.n >= offlineData.bbox[1],
+          );
+          if (offlineData && packOverlapsView) {
+            const inView = offlineData.sites.filter(
+              (site) =>
+                isFreeListed(site) &&
+                site.lat >= bbox.s &&
+                site.lat <= bbox.n &&
+                site.lng >= bbox.w &&
+                site.lng <= bbox.e,
+            );
+            setSites(inView);
             setSources([]);
             setLoadedBBox({ w: offlineData.bbox[0], s: offlineData.bbox[1], e: offlineData.bbox[2], n: offlineData.bbox[3] });
             setStatus('ready');
@@ -371,6 +404,7 @@ export default function App() {
   const handleUserMove = useCallback(() => {
     setAreaLabel('Current map view');
     setSearchMarker(null);
+    setPreviewSite(null);
   }, []);
 
   const closeDetails = useCallback(() => setSelected(null), []);
@@ -378,6 +412,8 @@ export default function App() {
   const pickPlace = useCallback((result: GeocodeResult) => {
     setSelected(null);
     setPreviewSite(null);
+    setAddMode(false);
+    setUserLocation(null);
     setTab('explore');
     setSheetExpanded(false);
     setSearchMarker({ lat: result.lat, lng: result.lon, label: result.name });
@@ -388,6 +424,8 @@ export default function App() {
   const pickCoordinates = useCallback((lat: number, lng: number) => {
     setSelected(null);
     setPreviewSite(null);
+    setAddMode(false);
+    setUserLocation(null);
     setTab('explore');
     setSheetExpanded(false);
     setSearchMarker({ lat, lng, label: 'Searched coordinates' });
@@ -398,7 +436,7 @@ export default function App() {
   const nearMe = useCallback(() => {
     if (geoBusy) return;
     if (!('geolocation' in navigator)) {
-      setToast('This browser cannot share your location. Search for a place instead.');
+      showToast('This browser cannot share your location. Search for a place instead.');
       return;
     }
     setGeoBusy(true);
@@ -408,34 +446,36 @@ export default function App() {
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
         if (!isInUnitedStates(lat, lng)) {
-          setToast('You appear to be outside the United States. Freecamp covers US campsites.');
+          showToast('You appear to be outside the United States. Freecamp covers US campsites.');
           return;
         }
         setUserLocation({ lat, lng });
         setSelected(null);
         setPreviewSite(null);
+        setAddMode(false);
+        setSortBy('nearest');
         setTab('explore');
         setSheetExpanded(false);
         setSearchMarker({ lat, lng, label: 'Your location' });
         setAreaLabel('Near your location');
         mapRef.current?.flyTo(lat, lng, 10);
-        setToast('Showing campsites nearest to you first');
+        showToast('Showing campsites nearest to you first');
       },
       (geoError) => {
         setGeoBusy(false);
         if (geoError.code === geoError.PERMISSION_DENIED) {
-          setToast('Location permission was denied. Allow it in your browser, or search for a place.');
+          showToast('Location permission was denied. Allow it in your phone settings or browser, or search for a place.');
         } else if (geoError.code === geoError.POSITION_UNAVAILABLE) {
-          setToast('Your location is not available right now. Search for a place instead.');
+          showToast('Your location is not available right now. Search for a place instead.');
         } else if (geoError.code === geoError.TIMEOUT) {
-          setToast('The location request timed out. Try again.');
+          showToast('The location request timed out. Try again.');
         } else {
-          setToast('Could not get your location. Search for a place instead.');
+          showToast('Could not get your location. Search for a place instead.');
         }
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 300000 },
     );
-  }, [geoBusy]);
+  }, [geoBusy, showToast]);
 
   const retryLoad = useCallback(() => {
     setError('');
@@ -504,7 +544,6 @@ export default function App() {
     (site: Site) => {
       setPreviewSite(null);
       setSelected(site);
-      if (isMobile) setSheetExpanded(false);
       const isLoaded = sites.some((item) => item.id === site.id);
       if (!isLoaded) {
         setAreaLabel(`Near ${site.name}`);
@@ -512,7 +551,7 @@ export default function App() {
       }
       mapRef.current?.flyToSite(site);
     },
-    [isMobile, sites],
+    [sites],
   );
 
   // A tap on a map pin opens a small preview card first, with quick actions.
@@ -558,7 +597,10 @@ export default function App() {
       mapLayer={mapLayer}
       onMapLayerChange={changeMapLayer}
       onToggleAddMode={toggleAddMode}
-      onOpenOffline={() => setOfflineOpen(true)}
+      onOpenOffline={() => {
+        setAddMode(false);
+        setOfflineOpen(true);
+      }}
       onMapPick={handleMapPick}
       onSelectSite={openFromMap}
       onMovePin={movePin}
@@ -737,15 +779,15 @@ export default function App() {
         </div>
       )}
 
-      {(!online || usingOfflineData) && (
+      {(!online || usingOfflineData) && !selectedForPanel && (
         <div className="offline-badge" role="status">
           {online ? 'Offline map in use. Saved sites and your pins still work.' : 'Offline. Saved sites and your pins still work.'}
         </div>
       )}
 
       {toast && (
-        <div className="toast" role="status" aria-live="polite">
-          {toast}
+        <div className="toast" role="status" aria-live="polite" data-key={toast.key}>
+          {toast.text}
         </div>
       )}
     </>

@@ -75,7 +75,10 @@ export function DetailsPanel({ site, saved, onClose, onToggleSave, onDeletePin, 
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      // A pin form can be open over these details. Escape should close only the form.
+      if (document.querySelector('.pin-form-backdrop')) return;
+      onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
