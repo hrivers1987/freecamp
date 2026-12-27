@@ -91,6 +91,8 @@ export function ResultsPanel({
   const moreCount = Math.max(0, exploreTotal - exploreSites.length);
 
   const panelRef = useRef<HTMLElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const savedScrollRef = useRef(0);
   const collapsedHeightRef = useRef(0);
   const suppressClickRef = useRef(false);
   const sheetExpandedRef = useRef(sheetExpanded);
@@ -98,6 +100,17 @@ export function ResultsPanel({
   const onToggleSheetRef = useRef(onToggleSheet);
   onToggleSheetRef.current = onToggleSheet;
   const [dragging, setDragging] = useState(false);
+
+  // Opening details hides this panel. Save and restore the list scroll position across that trip.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (hidden) {
+      savedScrollRef.current = el.scrollTop;
+    } else {
+      el.scrollTop = savedScrollRef.current;
+    }
+  }, [hidden]);
 
   // Tell the map controls how tall the collapsed sheet is, so they sit above it.
   useEffect(() => {
@@ -618,7 +631,7 @@ export function ResultsPanel({
             />
           )}
 
-          <div className="results-scroll" role="tabpanel">
+          <div className="results-scroll" role="tabpanel" ref={scrollRef}>
             {tab === 'explore' ? renderExploreBody() : tab === 'saved' ? renderSavedBody() : renderPinsBody()}
 
             <footer className="data-note">

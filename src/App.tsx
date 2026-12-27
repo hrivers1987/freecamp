@@ -537,8 +537,7 @@ export default function App() {
   }, [sites.length]);
 
   const zoomIn = useCallback(() => {
-    // One step is often not enough to leave the too-large view, so move in twice.
-    mapRef.current?.zoomIn();
+    // One step is often not enough to leave the too-large view, so the map moves in two levels.
     mapRef.current?.zoomIn();
   }, []);
 
@@ -701,7 +700,8 @@ export default function App() {
 
   const showMapMessage = status === 'needs-zoom' || (status === 'error' && sites.length === 0);
   const modalOpen = Boolean(selectedForPanel || pendingPin || editingPin || offlineOpen);
-  const showFirstTip = showTip && !selectedForPanel && !sheetExpanded && !previewSite && !offlineOpen && !pendingPin && !editingPin;
+  const showFirstTip =
+    showTip && online && !selectedForPanel && !sheetExpanded && !previewSite && !offlineOpen && !pendingPin && !editingPin;
   const offlineText = online
     ? 'Offline map in use. Saved sites and your pins still work.'
     : 'Offline. Saved sites and your pins still work.';

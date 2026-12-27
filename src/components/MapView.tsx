@@ -134,7 +134,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(
         mapRef.current?.flyTo([lat, lng], zoom, { duration: 0.85 });
       },
       zoomIn: () => {
-        mapRef.current?.zoomIn(1);
+        mapRef.current?.zoomIn(2);
       },
     }),
     [],
