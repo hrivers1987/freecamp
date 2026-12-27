@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type {
   CampFilter,
   LandFilter,
@@ -88,9 +88,22 @@ export function ResultsPanel({
   const exploreSites = visibleSites;
   const moreCount = Math.max(0, exploreTotal - exploreSites.length);
 
-  const dragStartY = useRef<number | null>(null);
-  const dragToggled = useRef(false);
   const panelRef = useRef<HTMLElement | null>(null);
+  const collapsedHeightRef = useRef(0);
+  const suppressClickRef = useRef(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startHeight: number;
+    collapsedPx: number;
+    expandedPx: number;
+    moved: boolean;
+    lastY: number;
+    lastT: number;
+    velocity: number;
+    onHandle: boolean;
+  } | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   // Tell the map controls how tall the collapsed sheet is, so they sit above it.
   useEffect(() => {
@@ -101,7 +114,10 @@ export function ResultsPanel({
     const update = () => {
       if (sheetExpanded) return;
       const height = Math.round(el.getBoundingClientRect().height);
-      if (height > 0) root.style.setProperty('--sheet-h', `${height}px`);
+      if (height > 0) {
+        collapsedHeightRef.current = height;
+        root.style.setProperty('--sheet-h', `${height}px`);
+      }
     };
     update();
     const observer = new ResizeObserver(update);
@@ -114,10 +130,35 @@ export function ResultsPanel({
     };
   }, [mode, sheetExpanded]);
 
-  // The grabber works as a tap and as a small swipe up or down.
-  function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
-    dragStartY.current = event.clientY;
-    dragToggled.current = false;
+  // Drag the sheet from the grabber or the header. It follows the finger from the
+  // collapsed height all the way to the top of the screen.
+  function handlePointerDown(event: PointerEvent<HTMLElement>) {
+    if (!isSheet) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    const onHandle = Boolean(target.closest('.sheet-handle'));
+    if (!onHandle && !target.closest('.results-head')) return;
+    if (!onHandle && target.closest('button, a, input, select, textarea, [role="tab"]')) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const rect = panel.getBoundingClientRect();
+    const expandedPx = window.innerHeight;
+    const collapsedPx =
+      collapsedHeightRef.current > 0
+        ? collapsedHeightRef.current
+        : Math.min(rect.height, Math.round(window.innerHeight * 0.66));
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: rect.height,
+      collapsedPx,
+      expandedPx,
+      moved: false,
+      lastY: event.clientY,
+      lastT: performance.now(),
+      velocity: 0,
+      onHandle,
+    };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -125,27 +166,56 @@ export function ResultsPanel({
     }
   }
 
-  function handlePointerMove(event: PointerEvent<HTMLButtonElement>) {
-    if (dragStartY.current === null || dragToggled.current) return;
-    const dy = event.clientY - dragStartY.current;
-    if (Math.abs(dy) < 24) return;
-    dragToggled.current = true;
-    if (dy < 0 && !sheetExpanded) onToggleSheet();
-    else if (dy > 0 && sheetExpanded) onToggleSheet();
+  function handlePointerMove(event: PointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.abs(dy) < 5) return;
+      drag.moved = true;
+      setDragging(true);
+    }
+    event.preventDefault();
+    const now = performance.now();
+    const dt = now - drag.lastT;
+    if (dt > 0) drag.velocity = (event.clientY - drag.lastY) / dt;
+    drag.lastY = event.clientY;
+    drag.lastT = now;
+    const min = Math.min(drag.collapsedPx, drag.startHeight);
+    const max = drag.expandedPx;
+    const next = Math.max(min, Math.min(max, drag.startHeight - dy));
+    panel.style.height = `${Math.round(next)}px`;
   }
 
-  function handlePointerEnd() {
-    dragStartY.current = null;
-    if (dragToggled.current) {
-      // Ignore the click that the browser fires right after a drag.
-      window.setTimeout(() => {
-        dragToggled.current = false;
-      }, 350);
+  function handlePointerEnd(event: PointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    const panel = panelRef.current;
+    const currentHeight = panel ? panel.getBoundingClientRect().height : 0;
+    setDragging(false);
+    if (!drag.moved) {
+      if (drag.onHandle) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 400);
+        onToggleSheet();
+      }
+      return;
     }
+    if (panel) panel.style.height = '';
+    const midpoint = (drag.collapsedPx + drag.expandedPx) / 2;
+    let wantExpanded = sheetExpanded;
+    if (Math.abs(drag.velocity) > 0.45) wantExpanded = drag.velocity < 0;
+    else wantExpanded = currentHeight > midpoint;
+    if (wantExpanded !== sheetExpanded) onToggleSheet();
   }
 
   function handleGrabberClick() {
-    if (dragToggled.current) return;
+    if (suppressClickRef.current) return;
     onToggleSheet();
   }
 
@@ -367,18 +437,18 @@ export function ResultsPanel({
   return (
     <section
       ref={panelRef}
-      className={`results-panel results-panel--${mode}${sheetExpanded ? ' results-panel--expanded' : ''}`}
+      className={`results-panel results-panel--${mode}${sheetExpanded ? ' results-panel--expanded' : ''}${dragging ? ' results-panel--dragging' : ''}`}
       aria-label="Campsite results"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
     >
       {isSheet && (
         <button
           type="button"
           className="sheet-handle"
           onClick={handleGrabberClick}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerEnd}
-          onPointerCancel={handlePointerEnd}
           aria-expanded={sheetExpanded}
           aria-label={sheetExpanded ? 'Collapse campsite list' : 'Expand campsite list'}
         >

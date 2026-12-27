@@ -1206,7 +1206,15 @@ a {
 }
 
 .results-panel--sheet.results-panel--expanded {
-  height: min(72dvh, 640px);
+  height: 100dvh;
+  max-height: none;
+  padding-top: env(safe-area-inset-top);
+}
+
+.results-panel--sheet.results-panel--dragging {
+  max-height: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .sheet-handle {
@@ -1239,6 +1247,9 @@ a {
 
 .results-panel--sheet .results-head {
   padding: 0 max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .results-panel--sheet:not(.results-panel--expanded) .results-head {
