@@ -75,7 +75,10 @@ export function loadSavedSites(): Site[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const sites = parsed.map(normalizeSite).filter((site): site is Site => site !== null);
+    const sites = parsed
+      .map(normalizeSite)
+      .filter((site): site is Site => site !== null)
+      .filter((site) => site.custom === true || site.feeStatus === 'free');
     const seen = new Set<string>();
     return sites.filter((site) => {
       if (seen.has(site.id)) return false;

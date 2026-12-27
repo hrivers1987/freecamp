@@ -1114,6 +1114,27 @@ function mergeSites(osmSites, agencySites, otherSites = []) {
   return merged;
 }
 
+const PAID_TEXT_RE =
+  /\$\s*\d|\bpaid\b|\bfee\s+(?:is\s+)?(?:required|charged)\b|\bfees\s+(?:are\s+)?(?:required|charged)\b|\bcharges?\s+(?:a\s+)?fee\b|\bper night\b|\bnightly\b/i;
+const FREE_PHRASE_RE =
+  /\b(?:no|without)\s+fees?\b|\bno\s+fee\s+(?:is\s+)?(?:required|charged)\b|\bfee[- ]free\b|\bfree\b|\bno\s+cost\b|\bno\s+charge\b/gi;
+
+// Last check before a site is sent to the app: it must be listed as free and
+// nothing in its text may point to a price or a required fee.
+function isFreeSite(site) {
+  if (site.feeStatus !== 'free') return false;
+  const blob = [
+    site.name,
+    site.feeText,
+    site.description,
+    ...(site.accessNotes || []),
+    ...(site.amenities || []),
+    ...(site.restrictions || []),
+  ].join(' ');
+  const withoutFreePhrases = blob.replace(FREE_PHRASE_RE, ' ');
+  return !PAID_TEXT_RE.test(withoutFreePhrases);
+}
+
 function publicSite(site) {
   const { _normName, _exactName, ...rest } = site;
   void _normName;
@@ -1221,7 +1242,11 @@ async function buildSitesResponse(bbox) {
   const osmSites = osmResult.sites.map((site) => ({ ...site, fetchedAt }));
   const agencySites = [...usfsSites, ...blmResult.sites].map((site) => ({ ...site, fetchedAt }));
   const otherSites = [...azResult.sites, ...fedResult.sites].map((site) => ({ ...site, fetchedAt }));
-  const merged = mergeSites(osmSites, agencySites, otherSites).map(publicSite);
+  // Freecamp only shows free campsites. Anything with a fee or without a free
+  // listing is removed here, before the app or the user sees it.
+  const merged = mergeSites(osmSites, agencySites, otherSites)
+    .filter(isFreeSite)
+    .map(publicSite);
   merged.sort((a, b) => a.name.localeCompare(b.name));
 
   const sources = [

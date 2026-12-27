@@ -490,8 +490,8 @@ export function ResultsPanel({
             <footer className="data-note">
               <InfoIcon size={17} />
               <p>
-                <strong>Data can be incomplete.</strong> A “Fee not listed” badge means the source did not state a
-                fee. Check current fees, land rules, and fire bans before you camp. Campsites come from
+                <strong>Free sites only.</strong> Freecamp hides any campsite with a fee or without a free listing.
+                Data can still be out of date, so check land rules and fire bans before you camp. Campsites come from
                 OpenStreetMap, USDA Forest Service (including designated dispersed camping areas), BLM,
                 Arizona State Parks & Trails, and Recreation.gov federal campground data.
               </p>

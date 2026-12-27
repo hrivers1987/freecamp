@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BBox, CampFilter, GeocodeResult, LandFilter, LatLng, LoadStatus, MapLayer, PanelTab, Site, SortBy, SourceStatus } from './types';
 import { AreaTooLargeError, fetchSites } from './lib/api';
-import { bboxArea, distanceMiles, formatBBox, sameBBox } from './lib/format';
+import { bboxArea, distanceMiles, formatBBox, isFreeListed, sameBBox } from './lib/format';
 import { isInUnitedStates, zoomForPlace } from './lib/geo';
 import {
   hasSeenTip,
@@ -319,7 +319,7 @@ export default function App() {
       fetchSites(bbox, controller.signal)
         .then((data) => {
           if (controller.signal.aborted) return;
-          setSites(data.sites);
+          setSites(data.sites.filter(isFreeListed));
           setSources(data.sources);
           setLoadedBBox({ w: data.bbox[0], s: data.bbox[1], e: data.bbox[2], n: data.bbox[3] });
           setStatus('ready');
@@ -338,7 +338,7 @@ export default function App() {
           // No connection, or the server could not be reached: use the offline pack if there is one.
           const offlineData = offlineSitesRef.current;
           if (offlineData) {
-            setSites(offlineData.sites);
+            setSites(offlineData.sites.filter(isFreeListed));
             setSources([]);
             setLoadedBBox({ w: offlineData.bbox[0], s: offlineData.bbox[1], e: offlineData.bbox[2], n: offlineData.bbox[3] });
             setStatus('ready');

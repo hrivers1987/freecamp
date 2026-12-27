@@ -188,8 +188,10 @@ export function loadOfflineSites(): OfflineSites | null {
     const raw = window.localStorage.getItem(OFFLINE_SITES_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as OfflineSites;
-    if (!parsed || !Array.isArray(parsed.sites) || parsed.sites.length === 0) return null;
-    return parsed;
+    if (!parsed || !Array.isArray(parsed.sites)) return null;
+    const sites = parsed.sites.filter((site) => site.custom === true || site.feeStatus === 'free');
+    if (sites.length === 0) return null;
+    return { ...parsed, sites };
   } catch {
     return null;
   }

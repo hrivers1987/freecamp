@@ -61,6 +61,11 @@ export const SOURCE_SHORT: Record<string, string> = {
   az: 'Arizona Parks',
 };
 
+// Freecamp only shows campsites listed as free. User-added pins always stay.
+export function isFreeListed(site: Pick<Site, 'feeStatus' | 'custom'>): boolean {
+  return site.custom === true || site.feeStatus === 'free';
+}
+
 export function formatCoords(lat: number, lng: number, digits = 5): string {
   const ns = lat >= 0 ? 'N' : 'S';
   const ew = lng >= 0 ? 'E' : 'W';
