@@ -30,6 +30,9 @@ const BLM_DATASET_URL =
   'https://gbp-blm-egis.hub.arcgis.com/datasets/blm-natl-recreation-site-points/about';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 const PHOTON_URL = 'https://photon.komoot.io/api/';
+const ARCGIS_GEOCODE_URL =
+  'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
+const WIKIPEDIA_GEO_URL = 'https://en.wikipedia.org/w/api.php';
 
 /* ------------------------------------------------------------------ */
 /* Small utilities                                                     */
@@ -983,6 +986,95 @@ async function photonGeocode(query) {
     .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
 }
 
+// ArcGIS place search. The same ArcGIS network already serves the USFS and BLM camp data.
+async function arcgisGeocode(query) {
+  const target = new URL(ARCGIS_GEOCODE_URL);
+  target.searchParams.set('SingleLine', query);
+  target.searchParams.set('f', 'json');
+  target.searchParams.set('maxLocations', '8');
+  target.searchParams.set('sourceCountry', 'USA');
+  target.searchParams.set('outFields', 'PlaceName,City,RegionAbbr');
+  const data = await fetchJson(
+    target,
+    { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT } },
+    20000,
+  );
+  const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+  return candidates
+    .filter((item) => Number.isFinite(Number(item?.location?.x)) && Number.isFinite(Number(item?.location?.y)))
+    .filter((item) => Number(item.score ?? 100) >= 60)
+    .slice(0, 6)
+    .map((item, index) => {
+      const lon = Number(item.location.x);
+      const lat = Number(item.location.y);
+      const attrs = item.attributes || {};
+      const displayName = cleanSpaces(item.address || attrs.PlaceName || attrs.City || query);
+      const name = cleanSpaces(attrs.PlaceName || attrs.City || displayName.split(',')[0] || query);
+      const extent = item.extent;
+      const bbox =
+        extent && [extent.xmin, extent.ymin, extent.xmax, extent.ymax].every((n) => Number.isFinite(Number(n)))
+          ? [Number(extent.xmin), Number(extent.ymin), Number(extent.xmax), Number(extent.ymax)]
+          : null;
+      return {
+        id: `arcgis-${index}-${lat},${lon}`,
+        name,
+        displayName,
+        lat,
+        lon,
+        type: String(item.attributes?.Addr_type || item.attributes?.Type || ''),
+        addresstype: '',
+        category: '',
+        bbox,
+      };
+    });
+}
+
+// Last resort: Wikipedia's search index finds towns, parks and landmarks with coordinates.
+async function wikipediaGeocode(query) {
+  const target = new URL(WIKIPEDIA_GEO_URL);
+  target.searchParams.set('action', 'query');
+  target.searchParams.set('generator', 'search');
+  target.searchParams.set('gsrsearch', query);
+  target.searchParams.set('gsrlimit', '6');
+  target.searchParams.set('prop', 'coordinates');
+  target.searchParams.set('colimit', 'max');
+  target.searchParams.set('format', 'json');
+  const data = await fetchJson(
+    target,
+    { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT } },
+    15000,
+  );
+  const pages = Object.values(data?.query?.pages || {});
+  return pages
+    .filter((page) => Array.isArray(page?.coordinates) && page.coordinates[0])
+    .sort((a, b) => Number(a.index ?? 99) - Number(b.index ?? 99))
+    .slice(0, 6)
+    .map((page) => {
+      const lat = Number(page.coordinates[0].lat);
+      const lon = Number(page.coordinates[0].lon);
+      const title = cleanSpaces(page.title || query);
+      return {
+        id: `wiki-${page.pageid ?? `${lat},${lon}`}`,
+        name: title,
+        displayName: title,
+        lat,
+        lon,
+        type: '',
+        addresstype: '',
+        category: '',
+        bbox: null,
+      };
+    })
+    .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
+}
+
+const GEOCODERS = [
+  ['OpenStreetMap Nominatim', nominatimGeocode],
+  ['ArcGIS', arcgisGeocode],
+  ['Photon', photonGeocode],
+  ['Wikipedia', wikipediaGeocode],
+];
+
 async function geocode(rawQuery) {
   const query = geocodeQuery(rawQuery);
   if (query.length < 2) return [];
@@ -991,14 +1083,18 @@ async function geocode(rawQuery) {
   if (cached) return cached;
 
   let results = null;
-  try {
-    results = await nominatimGeocode(query);
-  } catch (error) {
-    console.warn('[freecamp] Nominatim failed:', error?.message || error);
+  for (const [name, lookup] of GEOCODERS) {
+    try {
+      const found = await lookup(query);
+      if (Array.isArray(found) && found.length > 0) {
+        results = found;
+        break;
+      }
+    } catch (error) {
+      console.warn(`[freecamp] ${name} place search failed:`, error?.message || error);
+    }
   }
-  if (!results) {
-    results = await photonGeocode(query);
-  }
+  if (!results) throw new Error('All place search services failed.');
 
   setCached(cacheKey, results, 24 * 60 * 60 * 1000);
   return results;
