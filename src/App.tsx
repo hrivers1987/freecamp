@@ -17,6 +17,8 @@ import {
 } from './lib/storage';
 import { loadOfflineSites } from './lib/offline';
 import { useMediaQuery } from './lib/useMediaQuery';
+import { STATE_RULE_BY_CODE } from './data/stateRules';
+import { findStateForPoint, statesInView } from './lib/states';
 import { MapView, type MapHandle } from './components/MapView';
 import { Brand } from './components/Brand';
 import { SearchBar } from './components/SearchBar';
@@ -139,6 +141,7 @@ export default function App() {
   const [showTip, setShowTip] = useState(() => !hasSeenTip());
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [rulesState, setRulesState] = useState<string | null>(null);
 
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
@@ -316,6 +319,20 @@ export default function App() {
     },
     [showToast],
   );
+  /* ----------------------------- state rules ---------------------------- */
+
+  const autoRulesState = useMemo(() => {
+    if (!bbox) return null;
+    const hit = findStateForPoint((bbox.s + bbox.n) / 2, (bbox.w + bbox.e) / 2);
+    return hit && STATE_RULE_BY_CODE[hit.code] ? hit.code : null;
+  }, [bbox]);
+
+  const viewStateCodes = useMemo(() => (bbox ? statesInView(bbox, 4).map((state) => state.code) : []), [bbox]);
+
+  const rulesStateCode = useMemo(() => {
+    if (rulesState && STATE_RULE_BY_CODE[rulesState]) return rulesState;
+    return autoRulesState ?? viewStateCodes[0] ?? 'UT';
+  }, [rulesState, autoRulesState, viewStateCodes]);
 
   const toggleSave = useCallback(
     (site: Site) => {
@@ -623,7 +640,18 @@ export default function App() {
   const changeTab = useCallback(
     (next: PanelTab) => {
       setPreviewSite(null);
+      if (next === 'rules') setRulesState(null);
       setTab(next);
+      if (isMobile) setSheetExpanded(true);
+    },
+    [isMobile],
+  );
+
+  const openStateRules = useCallback(
+    (code: string) => {
+      setRulesState(code);
+      setSelected(null);
+      setTab('rules');
       if (isMobile) setSheetExpanded(true);
     },
     [isMobile],
@@ -696,6 +724,10 @@ export default function App() {
     onZoomIn: zoomIn,
     sources,
     userLocation,
+    rulesStateCode,
+    viewStateCodes,
+    autoRulesStateCode: autoRulesState,
+    onRulesStateChange: setRulesState,
   };
 
   const showMapMessage = status === 'needs-zoom' || (status === 'error' && sites.length === 0);
@@ -796,6 +828,7 @@ export default function App() {
           onToggleSave={toggleSave}
           onDeletePin={deletePin}
           onEditPin={(site) => setEditingPin(site)}
+          onOpenStateRules={openStateRules}
         />
       )}
 

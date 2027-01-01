@@ -21,6 +21,7 @@ import {
   HeartIcon,
   InfoIcon,
 } from './Icons';
+import { findStateForPoint } from '../lib/states';
 
 interface DetailsPanelProps {
   site: Site;
@@ -30,6 +31,7 @@ interface DetailsPanelProps {
   onToggleSave: (site: Site) => void;
   onDeletePin?: (site: Site) => void;
   onEditPin?: (site: Site) => void;
+  onOpenStateRules: (code: string) => void;
 }
 
 function fallbackCopy(text: string): boolean {
@@ -68,7 +70,7 @@ function ExternalLink({
   );
 }
 
-export function DetailsPanel({ site, saved, inert = false, onClose, onToggleSave, onDeletePin, onEditPin }: DetailsPanelProps) {
+export function DetailsPanel({ site, saved, inert = false, onClose, onToggleSave, onDeletePin, onEditPin, onOpenStateRules }: DetailsPanelProps) {
   const [copied, setCopied] = useState(false);
   const isCustom = Boolean(site.custom);
   const copyTimerRef = useRef<number | null>(null);
@@ -99,6 +101,7 @@ export function DetailsPanel({ site, saved, inert = false, onClose, onToggleSave
   }, [site.id]);
 
   const coordinatesText = `${site.lat.toFixed(6)}, ${site.lng.toFixed(6)}`;
+  const stateInfo = findStateForPoint(site.lat, site.lng);
   const displayOfficial = site.officialUrl || site.websiteUrl;
   const websiteIsOfficial = Boolean(site.officialUrl);
   const officialLabel = websiteIsOfficial ? 'Official agency page' : 'Website listed in source';
@@ -213,6 +216,12 @@ export function DetailsPanel({ site, saved, inert = false, onClose, onToggleSave
               <dt>Camp type</dt>
               <dd>{isCustom ? 'Your pin' : site.campLabel}</dd>
             </div>
+            {stateInfo && (
+              <div className="fact">
+                <dt>State</dt>
+                <dd>{stateInfo.name}</dd>
+              </div>
+            )}
             <div className="fact">
               <dt>Fee</dt>
               <dd>{isCustom ? 'Not listed' : site.feeText}</dd>
@@ -234,6 +243,40 @@ export function DetailsPanel({ site, saved, inert = false, onClose, onToggleSave
             </p>
           )}
         </section>
+
+        {stateInfo && (
+          <section className="detail-section state-callout" aria-labelledby="state-rules-heading">
+            <div className="state-callout__head">
+              <h2 id="state-rules-heading">{stateInfo.name} state rules</h2>
+              <span className="state-callout__tag">State-managed land</span>
+            </div>
+            <dl className="facts">
+              <div className="fact">
+                <dt>Free camping</dt>
+                <dd>{stateInfo.rule.freeCamping}</dd>
+              </div>
+              <div className="fact">
+                <dt>Permit</dt>
+                <dd>{stateInfo.rule.permits}</dd>
+              </div>
+              <div className="fact">
+                <dt>Stay limit</dt>
+                <dd>{stateInfo.rule.stayLimit}</dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              className="state-callout__button"
+              onClick={() => onOpenStateRules(stateInfo.code)}
+            >
+              Read {stateInfo.name} rules and official source
+            </button>
+            <p className="inline-note">
+              These rules cover land managed by the state, not automatically this site. State is estimated from the
+              site coordinates.
+            </p>
+          </section>
+        )}
 
         {site.description && (
           <section className="detail-section" aria-labelledby="about-heading">

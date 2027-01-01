@@ -11,8 +11,10 @@ import type {
 } from '../types';
 import { FilterBar } from './FilterBar';
 import { SiteCard } from './SiteCard';
+import { StateRulesPanel } from './StateRulesPanel';
 import { ChevronDownIcon, ChevronUpIcon, InfoIcon, RefreshIcon } from './Icons';
 import { SOURCE_SHORT } from '../lib/format';
+import { STATE_RULE_BY_CODE, STATE_RULES_CHECKED } from '../data/stateRules';
 
 interface ResultsPanelProps {
   mode: 'sidebar' | 'sheet';
@@ -46,6 +48,10 @@ interface ResultsPanelProps {
   onZoomIn: () => void;
   sources: SourceStatus[];
   userLocation: LatLng | null;
+  rulesStateCode: string;
+  viewStateCodes: string[];
+  autoRulesStateCode: string | null;
+  onRulesStateChange: (code: string | null) => void;
 }
 
 export function ResultsPanel({
@@ -80,6 +86,10 @@ export function ResultsPanel({
   onZoomIn,
   sources,
   userLocation,
+  rulesStateCode,
+  viewStateCodes,
+  autoRulesStateCode,
+  onRulesStateChange,
 }: ResultsPanelProps) {
   const isSheet = mode === 'sheet';
   const collapsed = isSheet && !sheetExpanded;
@@ -299,6 +309,13 @@ export function ResultsPanel({
   }
 
   function summary() {
+    if (tab === 'rules') {
+      const ruleName = STATE_RULE_BY_CODE[rulesStateCode]?.name;
+      return {
+        title: ruleName ? `${ruleName} state rules` : 'State camping rules',
+        sub: 'Free camping, permits, and stay limits on state land',
+      };
+    }
     if (tab === 'pins') {
       const count = pins.length;
       return {
@@ -552,7 +569,7 @@ export function ResultsPanel({
           )}
         </div>
 
-        <div className="tabs" role="tablist" aria-label="Campsite lists">
+        <div className="tabs" role="tablist" aria-label="Freecamp panels">
           <button
             type="button"
             role="tab"
@@ -585,6 +602,15 @@ export function ResultsPanel({
             My pins
             <span className="tab__count">{pins.length.toLocaleString('en-US')}</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'rules'}
+            className={`tab${tab === 'rules' ? ' tab--active' : ''}`}
+            onClick={() => onTabChange('rules')}
+          >
+            State rules
+          </button>
         </div>
 
         {!collapsed && tab === 'explore' && status === 'ready' && sources.length > 0 && (
@@ -614,7 +640,9 @@ export function ResultsPanel({
         )}
         {isSheet && collapsed && (
           <p className="sheet-hint">
-            {status === 'ready' ? `${info.title} here. ` : ''}Open the list to filter campsites or see saved sites.
+            {tab === 'rules'
+              ? 'Open to see free camping, permit, and stay rules by state.'
+              : `${status === 'ready' ? `${info.title} here. ` : ''}Open the list to filter campsites or see saved sites.`}
           </p>
         )}
       </div>
@@ -632,16 +660,37 @@ export function ResultsPanel({
           )}
 
           <div className="results-scroll" role="tabpanel" ref={scrollRef}>
-            {tab === 'explore' ? renderExploreBody() : tab === 'saved' ? renderSavedBody() : renderPinsBody()}
+            {tab === 'explore' ? (
+              renderExploreBody()
+            ) : tab === 'saved' ? (
+              renderSavedBody()
+            ) : tab === 'pins' ? (
+              renderPinsBody()
+            ) : (
+              <StateRulesPanel
+                selectedCode={rulesStateCode}
+                autoCode={autoRulesStateCode}
+                viewCodes={viewStateCodes}
+                onSelectState={onRulesStateChange}
+              />
+            )}
 
             <footer className="data-note">
               <InfoIcon size={17} />
-              <p>
-                <strong>Free sites only.</strong> Freecamp hides any campsite with a fee or without a free listing.
-                Data can still be out of date, so check land rules and fire bans before you camp. Campsites come from
-                OpenStreetMap, USDA Forest Service (including designated dispersed camping areas), BLM,
-                Arizona State Parks & Trails, and Recreation.gov federal campground data.
-              </p>
+              {tab === 'rules' ? (
+                <p>
+                  <strong>Rules checked {STATE_RULES_CHECKED}.</strong> This guide is a summary, not a legal document.
+                  Fees, permits, closures, and stay limits change. Confirm with the state agency and the site manager
+                  before you camp.
+                </p>
+              ) : (
+                <p>
+                  <strong>Free sites only.</strong> Freecamp hides any campsite with a fee or without a free listing.
+                  Data can still be out of date, so check land rules and fire bans before you camp. Campsites come from
+                  OpenStreetMap, USDA Forest Service (including designated dispersed camping areas), BLM,
+                  Arizona State Parks & Trails, and Recreation.gov federal campground data.
+                </p>
+              )}
             </footer>
           </div>
         </>
