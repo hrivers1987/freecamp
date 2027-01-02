@@ -1,5 +1,4 @@
 import type { BBox } from '../types';
-import statesGeo from '../data/us-states.json';
 import { STATE_RULE_BY_CODE, type StateRule } from '../data/stateRules';
 
 type Point = [number, number];
@@ -51,8 +50,7 @@ function boxFor(points: Point[]): StateBox {
   return { w, s, e, n };
 }
 
-function buildShapes(): StateShape[] {
-  const features = (statesGeo as unknown as { features: RawFeature[] }).features;
+function buildShapes(features: RawFeature[]): StateShape[] {
   return features
     .filter((feature) => feature.properties?.code in STATE_RULE_BY_CODE)
     .map((feature) => {
@@ -78,7 +76,23 @@ function buildShapes(): StateShape[] {
     });
 }
 
-const STATE_SHAPES = buildShapes();
+let stateShapes: StateShape[] | null = null;
+let stateLoader: Promise<void> | null = null;
+
+/** Load the state boundary data on demand. Call this before a lookup. */
+export function loadStates(): Promise<void> {
+  if (!stateLoader) {
+    stateLoader = import('../data/us-states.json').then((mod) => {
+      const geo = (mod.default ?? mod) as unknown as { features: RawFeature[] };
+      stateShapes = buildShapes(geo.features);
+    });
+  }
+  return stateLoader;
+}
+
+export function statesAreLoaded(): boolean {
+  return stateShapes !== null;
+}
 
 function pointInRing(lng: number, lat: number, ring: Point[]): boolean {
   let inside = false;
@@ -108,10 +122,11 @@ function makeHit(shape: StateShape): StateHit | null {
 
 /** Find the state that contains a coordinate, using Census state boundary data. */
 export function findStateForPoint(lat: number, lng: number): StateHit | null {
+  if (!stateShapes) return null;
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
     return null;
   }
-  for (const shape of STATE_SHAPES) {
+  for (const shape of stateShapes) {
     const inBox = shape.boxes.some((box) => lng >= box.w && lng <= box.e && lat >= box.s && lat <= box.n);
     if (!inBox) continue;
     if (shape.polygons.some((polygon) => pointInPolygon(lng, lat, polygon))) return makeHit(shape);
@@ -121,10 +136,11 @@ export function findStateForPoint(lat: number, lng: number): StateHit | null {
 
 /** States whose outlines are in or near a map view. The state at the center comes first. */
 export function statesInView(bbox: BBox, limit = 4): StateHit[] {
+  if (!stateShapes) return [];
   const center = findStateForPoint((bbox.s + bbox.n) / 2, (bbox.w + bbox.e) / 2);
   const candidates: { hit: StateHit; score: number }[] = [];
 
-  for (const shape of STATE_SHAPES) {
+  for (const shape of stateShapes) {
     let overlap = 0;
     for (const box of shape.boxes) {
       const w = Math.max(box.w, bbox.w);

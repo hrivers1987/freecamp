@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Site } from '../types';
 import {
@@ -22,6 +22,7 @@ import {
   InfoIcon,
 } from './Icons';
 import { findStateForPoint } from '../lib/states';
+import { useStatesReady } from '../lib/useStatesReady';
 
 interface DetailsPanelProps {
   site: Site;
@@ -101,7 +102,11 @@ export function DetailsPanel({ site, saved, inert = false, onClose, onToggleSave
   }, [site.id]);
 
   const coordinatesText = `${site.lat.toFixed(6)}, ${site.lng.toFixed(6)}`;
-  const stateInfo = findStateForPoint(site.lat, site.lng);
+  const statesReady = useStatesReady(true);
+  const stateInfo = useMemo(
+    () => (statesReady ? findStateForPoint(site.lat, site.lng) : null),
+    [statesReady, site.lat, site.lng],
+  );
   const displayOfficial = site.officialUrl || site.websiteUrl;
   const websiteIsOfficial = Boolean(site.officialUrl);
   const officialLabel = websiteIsOfficial ? 'Official agency page' : 'Website listed in source';

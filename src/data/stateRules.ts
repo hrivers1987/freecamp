@@ -3,10 +3,14 @@ export interface StateSource {
   url: string;
 }
 
+export type StateFreeTone = 'good' | 'limited' | 'none';
+
 export interface StateRule {
   code: string;
   name: string;
   freeCamping: string;
+  /** Dot color for free camping: allowed, limited, or not allowed. */
+  tone: StateFreeTone;
   freeCampingDetail: string;
   permits: string;
   permitsDetail: string;
@@ -31,6 +35,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'AL',
     name: 'Alabama',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State parks allow camping only in designated campgrounds (RV, modern, or primitive) with fees. Pitching a tent outside a designated area is not allowed.',
     permits: 'Reservation or registration required',
@@ -47,6 +52,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'AK',
     name: 'Alaska',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Backcountry camping is allowed in Alaska State Parks in designated areas or at least 1/2 mile from facilities. General state land allows temporary camping for personal use. Campground camping requires fees.',
     permits: 'Generally no permit',
@@ -69,6 +75,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'AZ',
     name: 'Arizona',
     freeCamping: 'Allowed with paid permit on state trust land',
+    tone: 'limited',
     freeCampingDetail:
       'Arizona State Trust land is not public land. Overnight camping requires a paid Recreational Permit and is limited to open or designated trust land. State parks allow camping only in designated units with fees; wildlife areas allow camping in designated areas.',
     permits: 'Recreational Permit required for trust land',
@@ -89,6 +96,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'AR',
     name: 'Arkansas',
     freeCamping: 'Limited to designated areas',
+    tone: 'limited',
     freeCampingDetail:
       'On Game and Fish Commission lands, camping is allowed only in designated camping areas. Hot Springs State Forest and Poison Springs Wildlife Management Area have primitive campsites by Forestry Division permit.',
     permits: 'Permit or hunting/fishing license required',
@@ -105,6 +113,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'CA',
     name: 'California',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State park rules require camping in designated areas. A few parks allow backpacking dispersed camping with a permit, such as Henry W. Coe. State park camping is fee-based, not free.',
     permits: 'Fees and reservations; backcountry permits where offered',
@@ -125,6 +134,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'CO',
     name: 'Colorado',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State parks allow camping only in designated campgrounds. State wildlife areas allow camping only where specifically authorized or posted. State trust lands are closed to public entry and camping unless leased for recreation or covered by written permission.',
     permits: 'Park fees, SWA pass, or written trust-land authorization',
@@ -145,6 +155,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'CT',
     name: 'Connecticut',
     freeCamping: 'Not allowed on state land',
+    tone: 'none',
     freeCampingDetail:
       'Dispersed camping is not allowed in Connecticut State Parks and Forests. Campers must use designated campgrounds only.',
     permits: 'Camping permit required',
@@ -161,6 +172,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'DE',
     name: 'Delaware',
     freeCamping: 'Not allowed',
+    tone: 'none',
     freeCampingDetail:
       'Camping is allowed only at designated, reserved sites: primitive tent sites in Blackbird and Redden State Forests and campgrounds in Delaware State Parks. There is no dispersed or roadside camping on state land.',
     permits: 'Reservation required',
@@ -178,6 +190,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'FL',
     name: 'Florida',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Many Fish and Wildlife Conservation Commission wildlife management areas allow primitive camping, sometimes throughout the area and sometimes only at designated campgrounds, with season and site rules. State parks and state forests require camping in designated sites, generally with fees or permits.',
     permits: 'Varies by site',
@@ -198,6 +211,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'GA',
     name: 'Georgia',
     freeCamping: 'Limited on state forests',
+    tone: 'limited',
     freeCampingDetail:
       'Primitive camping is allowed on some Georgia Forestry Commission state forests, such as Paulding Forest, and is not limited to designated sites there. Dawson Forest allows primitive camping only during fall big-game hunt dates. State parks and wildlife management areas have their own designated-camping rules.',
     permits: 'Varies by site',
@@ -214,6 +228,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'HI',
     name: 'Hawaii',
     freeCamping: 'Not allowed on state land',
+    tone: 'none',
     freeCampingDetail:
       'Camping in state parks and forest reserves is allowed only at designated campsites, and all permits require a fee. The Department of Land and Natural Resources says there is no free camping in Hawaii State Parks or Forest Reserves.',
     permits: 'Paid permit required',
@@ -235,6 +250,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'ID',
     name: 'Idaho',
     freeCamping: 'Allowed on state endowment lands',
+    tone: 'good',
     freeCampingDetail:
       'The Department of Lands allows free, primitive dispersed camping on state endowment lands. Designated dispersed sites are free and first-come, first-served. Idaho State Parks allow camping only in designated campsites with fees.',
     permits: 'None for stays up to 14 days',
@@ -256,6 +272,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'IL',
     name: 'Illinois',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'Camping is allowed only in designated camping areas. Primitive or backpack camping exists at some sites, but there is no open dispersed camping.',
     permits: 'Camping authorization or permit required',
@@ -276,6 +293,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'IN',
     name: 'Indiana',
     freeCamping: 'Allowed on some state lands',
+    tone: 'limited',
     freeCampingDetail:
       'Dispersed or primitive backpack camping is allowed only along designated trails, such as the Knobstone, Tecumseh, and Adventure trails, in certain state forests and backcountry areas. State parks are designated campgrounds.',
     permits: 'No fee; registration may be required',
@@ -295,6 +313,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'IA',
     name: 'Iowa',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Primitive camping is allowed on Iowa game management areas (wildlife management areas) unless posted otherwise. State parks, recreation areas, and forests allow camping only in designated campgrounds.',
     permits: 'No permit on WMAs; state parks require registration and fees',
@@ -314,6 +333,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'KS',
     name: 'Kansas',
     freeCamping: 'Allowed on some state lands',
+    tone: 'limited',
     freeCampingDetail:
       'Primitive camping is free at state fishing lakes and wildlife areas that allow it, in designated areas only and first-come, first-served. Not all fishing lakes or wildlife areas allow camping. State parks allow camping only in designated campgrounds.',
     permits: 'No permit for fishing lakes or WMAs; state parks need vehicle and camping permits',
@@ -331,6 +351,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'KY',
     name: 'Kentucky',
     freeCamping: 'No statewide rule; varies by site or agency',
+    tone: 'limited',
     freeCampingDetail:
       'State park camping is restricted to designated campgrounds. Some state forests and wildlife management areas allow primitive camping and others do not; check with the managing agency before you go.',
     permits: 'Varies by site or agency',
@@ -347,6 +368,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'LA',
     name: 'Louisiana',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State park camping is allowed only in designated campgrounds and is paid. Wildlife management areas and refuges allow camping only in department-operated campgrounds or designated areas. Backcountry camping in state parks needs a permit.',
     permits: 'Permit required',
@@ -366,6 +388,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'ME',
     name: 'Maine',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Backcountry camping is allowed on Bureau of Parks and Lands public reserved lands, with remote sites mostly first-come, first-served and reached by boat or on foot. State park campgrounds are designated and require registration.',
     permits: 'No permit for backcountry; register at park campgrounds',
@@ -386,6 +409,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'MD',
     name: 'Maryland',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State forest camping requires a permit and is limited to designated primitive or backpack sites, with fees (for example, $10 per night at Potomac-Garrett, Savage River, and Green Ridge). State park camping is in designated campgrounds with fees and reservations.',
     permits: 'Permit required',
@@ -407,6 +431,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'MA',
     name: 'Massachusetts',
     freeCamping: 'Not allowed on state land',
+    tone: 'none',
     freeCampingDetail:
       'Camping on Department of Conservation and Recreation property is allowed only in a designated campsite, camping structure, or camping area. Dispersed camping is not allowed, though designated hike-in backcountry campsites and shelters exist.',
     permits: 'Reservation required',
@@ -426,6 +451,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'MI',
     name: 'Michigan',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Dispersed backpack or car camping is allowed on state forest land more than 1 mile from a state forest campground. It is not allowed in state parks, recreation areas, forest campgrounds, or game areas.',
     permits: 'No permit; registration card required',
@@ -445,6 +471,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'MN',
     name: 'Minnesota',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Dispersed camping is free and allowed in state forests unless posted, at least one mile from designated campgrounds. Wildlife management areas prohibit camping except in designated overnight-use areas or with a wildlife manager permit.',
     permits: 'No permit for state forest dispersed camping',
@@ -464,6 +491,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'MS',
     name: 'Mississippi',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State park camping is confined to designated campgrounds or designated overflow areas. Primitive camping is offered at some state parks, but there is no open dispersed camping.',
     permits: 'Reservation recommended; registration required',
@@ -480,6 +508,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'MO',
     name: 'Missouri',
     freeCamping: 'Free now; permit starts March 2027',
+    tone: 'limited',
     freeCampingDetail:
       'More than 320 of about 1,000 conservation areas allow primitive camping, mostly first-come, first-served. State parks allow camping only in designated sites with fees.',
     permits: 'No permit now; $5 permit from March 2027',
@@ -500,6 +529,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'MT',
     name: 'Montana',
     freeCamping: 'Allowed on state trust land with license',
+    tone: 'limited',
     freeCampingDetail:
       'The Department of Natural Resources and Conservation allows dispersed camping on state trust land within 200 feet of a customary access point or navigable water for tents, or 50 feet for vehicles and trailers. A Conservation License is required, and camping is limited to 2 days on leased land. State parks allow camping only in designated sites with fees.',
     permits: 'Conservation License required for trust land',
@@ -519,6 +549,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'NE',
     name: 'Nebraska',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Primitive camping is allowed on state wildlife management areas unless posted or restricted. State parks, recreation areas, and historical parks allow camping only in designated sites.',
     permits: 'No permit on WMAs; state parks require entry permit and camping fee',
@@ -538,6 +569,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'NV',
     name: 'Nevada',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'Nevada State Parks allow camping only in designated campgrounds or areas unless the park supervisor approves otherwise. Some parks permit primitive open or shoreline camping within the park, such as Lahontan and South Fork. Park entrance and camping fees apply.',
     permits: 'Park entrance and camping fee; no camping permit',
@@ -558,6 +590,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'NH',
     name: 'New Hampshire',
     freeCamping: 'Not allowed on state land',
+    tone: 'none',
     freeCampingDetail:
       'Camping is not allowed in New Hampshire state forests except in areas designated as state park campsites.',
     permits: 'Camping permit and registration required',
@@ -578,6 +611,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'NJ',
     name: 'New Jersey',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'Camping is allowed only in areas designated by the State Park Service. Free dispersed camping is not allowed. State wilderness camping is available at Round Valley Recreation Area, with hike-in or boat-in sites and a permit and fee required.',
     permits: 'Permit required',
@@ -598,6 +632,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'NM',
     name: 'New Mexico',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State parks require camping in designated areas with a paid camping permit; primitive sites cost $10–$15 per night, not free. State trust lands are open to camping only for licensed hunters in designated areas, or with lessee or Commissioner permission. Wildlife management areas restrict camping to designated areas.',
     permits: 'Park camping permit or fee; hunting license for trust lands',
@@ -619,6 +654,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'NY',
     name: 'New York',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Primitive and backcountry camping is allowed on many Department of Environmental Conservation lands, including Forest Preserve lands in the Adirondacks and Catskills and state forests outside the Preserve. It is prohibited on Unique Areas and wildlife management areas.',
     permits: 'No permit for short stays',
@@ -635,6 +671,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'NC',
     name: 'North Carolina',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'State parks allow camping only in designated areas with reservations, and there is no dispersed camping except zone camping at Elk Knob State Park. State forests allow camping only in designated areas or under permit. Game lands may allow camping in posted camping areas under Wildlife Resources Commission rules.',
     permits: 'Permit or reservation required',
@@ -654,6 +691,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'ND',
     name: 'North Dakota',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Primitive camping is allowed on most state wildlife management areas unless posted, and backcountry camping is allowed in all state forests. State parks require camping in designated sites.',
     permits: 'No permit for WMA or state forest primitive camping; park fees apply',
@@ -674,6 +712,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'OH',
     name: 'Ohio',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Primitive and backpack campsites exist at several state parks and state forests: Burr Oak, East Fork, and Tar Hollow are state parks; Shawnee and Zaleski are state forests; Mohican-Memorial is park-and-pack. Camping is allowed only in designated areas, not as open dispersed camping.',
     permits: 'Self-registration permit; reservations at some forests',
@@ -694,6 +733,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'OK',
     name: 'Oklahoma',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Short-term or primitive camping is allowed on most Wildlife Department wildlife management areas, subject to area-specific closures. State parks allow camping in designated campsites, some of them primitive.',
     permits: 'Permit only for some areas; state parks charge camping fees',
@@ -713,6 +753,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'OR',
     name: 'Oregon',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Dispersed camping is allowed year-round on Oregon Department of Forestry state forests with no fee or permit. State parks allow camping only in designated campgrounds with fees. State Lands Department lands have a 30-day camping limit.',
     permits: 'None on state forests; state parks require fees and reservations',
@@ -733,6 +774,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'PA',
     name: 'Pennsylvania',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Backpack and primitive camping is allowed in most areas of state forests without a fee, and often without a permit for a single night. A free permit is needed for stays over one night, designated permit-required sites, campfires in spring fire season, or vehicle-supported camping. Motorized roadside camping is allowed only at designated sites for a fee, and state parks require reservations.',
     permits: 'Free permit for many sites; paid permit for roadside camping',
@@ -753,6 +795,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'RI',
     name: 'Rhode Island',
     freeCamping: 'Not allowed outside designated areas',
+    tone: 'none',
     freeCampingDetail:
       'Camping is allowed only in designated camping areas with official written permission from the park facility. There is no dispersed camping on state parks or management areas.',
     permits: 'Permit and reservation required',
@@ -772,6 +815,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'SC',
     name: 'South Carolina',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State parks allow camping only in designated campgrounds and backcountry or trailside sites, with fees and reservations. Sand Hills State Forest offers primitive campsites by reservation, not free dispersed camping.',
     permits: 'Reservation required',
@@ -792,6 +836,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'SD',
     name: 'South Dakota',
     freeCamping: 'Not allowed outside established campgrounds',
+    tone: 'none',
     freeCampingDetail:
       'On Game, Fish and Parks lands, camping is allowed only in established or designated campgrounds. There is no dispersed camping.',
     permits: 'Camping permit and park entrance license required',
@@ -808,6 +853,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'TN',
     name: 'Tennessee',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'State forest camping is allowed only at designated locations; the District Forester may issue written permits for backcountry or isolated sections. State parks and wildlife management areas likewise allow camping only in designated areas with permission.',
     permits: 'Written permit required',
@@ -828,6 +874,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'TX',
     name: 'Texas',
     freeCamping: 'Allowed with paid permit on some lands',
+    tone: 'limited',
     freeCampingDetail:
       'Primitive camping is offered on many Parks and Wildlife Department wildlife management areas and public hunting lands, generally in designated campsites. State parks allow camping only in designated campsites.',
     permits: 'Annual Public Hunting or Limited Public Use permit required',
@@ -847,6 +894,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'UT',
     name: 'Utah',
     freeCamping: 'Allowed on most trust lands',
+    tone: 'good',
     freeCampingDetail:
       'The Trust Lands Administration allows low-impact camping on most trust lands at existing campsites, at least 100 feet from water. Some areas have a shorter 7-day limit or are closed to camping. State parks allow camping only in designated sites with fees.',
     permits: 'No permit up to 15 days; right of entry after',
@@ -867,6 +915,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'VT',
     name: 'Vermont',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Primitive camping is allowed in designated areas of selected state forests, some undeveloped state parks, and some wildlife management areas. Campers must backpack in at least 1,000 feet from any road. Vermont does not offer free dispersed car camping on state lands.',
     permits: 'No permit for small groups',
@@ -883,6 +932,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'VA',
     name: 'Virginia',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Temporary dispersed primitive camping is allowed on many Department of Wildlife Resources wildlife management areas when campers are engaged in authorized activities. State forests do not allow camping except under a special group permit, and state parks require reservations and fees.',
     permits: 'Camping authorization required on WMAs',
@@ -904,6 +954,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'WA',
     name: 'Washington',
     freeCamping: 'Allowed on some state lands; pass required',
+    tone: 'limited',
     freeCampingDetail:
       'The Department of Natural Resources manages about 80 primitive, first-come campgrounds with no nightly fee, but a Discover Pass is required. Dispersed camping is allowed on some state forests, but not others such as Green Mountain and Tahuya. State parks allow camping only in designated campgrounds with fees.',
     permits: 'Discover Pass for DNR; state park camping fee or reservation',
@@ -924,6 +975,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'WV',
     name: 'West Virginia',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'Camping on Division of Natural Resources wildlife management areas is allowed only in designated areas, with campsite fees paid before occupancy. State park and state forest campgrounds allow camping only at designated, numbered campsites.',
     permits: 'Camping permit required',
@@ -944,6 +996,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'WI',
     name: 'Wisconsin',
     freeCamping: 'Allowed on some state lands',
+    tone: 'good',
     freeCampingDetail:
       'Primitive “remote” camping is offered on certain northern state forests and wildlife areas, mostly at water- or hike-in sites. Camping elsewhere on Department of Natural Resources land is limited to designated campgrounds.',
     permits: 'Varies by site; a free permit is often required',
@@ -963,6 +1016,7 @@ export const STATE_RULES: StateRule[] = [
     code: 'WY',
     name: 'Wyoming',
     freeCamping: 'Limited on state land',
+    tone: 'limited',
     freeCampingDetail:
       'Overnight camping and open fires are prohibited on Wyoming state trust lands managed by the Office of State Lands and Investments. State parks allow camping in designated areas with a paid permit. Game and Fish wildlife habitat management areas allow free, first-come camping in designated areas.',
     permits: 'State park camping permit; trust land special use permit; WHMA camping free',

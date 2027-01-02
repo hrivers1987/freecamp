@@ -1,4 +1,4 @@
-import { STATE_RULES, STATE_RULE_BY_CODE, STATE_RULES_CHECKED, type StateRule } from '../data/stateRules';
+import { STATE_RULES, STATE_RULE_BY_CODE, STATE_RULES_CHECKED } from '../data/stateRules';
 import { ExternalIcon } from './Icons';
 
 interface StateRulesPanelProps {
@@ -6,14 +6,6 @@ interface StateRulesPanelProps {
   autoCode: string | null;
   viewCodes: string[];
   onSelectState: (code: string | null) => void;
-}
-
-function freeTone(rule: StateRule): 'good' | 'limited' | 'none' {
-  if (/^not allowed/i.test(rule.freeCamping)) return 'none';
-  if (/^allowed\b/i.test(rule.freeCamping) && !/\b(paid|pass|license|permit|fee|reservation|authorization|now)\b/i.test(rule.freeCamping)) {
-    return 'good';
-  }
-  return 'limited';
 }
 
 export function StateRulesPanel({ selectedCode, autoCode, viewCodes, onSelectState }: StateRulesPanelProps) {
@@ -87,7 +79,7 @@ export function StateRulesPanel({ selectedCode, autoCode, viewCodes, onSelectSta
         </header>
 
         <dl className="state-rule-list">
-          <div className={`state-rule state-rule--${freeTone(rule)}`}>
+          <div className={`state-rule state-rule--${rule.tone}`}>
             <dt>
               <span className="state-rule__dot" aria-hidden="true" />
               Free camping

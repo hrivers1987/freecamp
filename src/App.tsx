@@ -19,6 +19,7 @@ import { loadOfflineSites } from './lib/offline';
 import { useMediaQuery } from './lib/useMediaQuery';
 import { STATE_RULE_BY_CODE } from './data/stateRules';
 import { findStateForPoint, statesInView } from './lib/states';
+import { useStatesReady } from './lib/useStatesReady';
 import { MapView, type MapHandle } from './components/MapView';
 import { Brand } from './components/Brand';
 import { SearchBar } from './components/SearchBar';
@@ -34,6 +35,8 @@ const INITIAL_AREA_LABEL = 'Payson & Tonto National Forest, Arizona';
 const MAX_BBOX_AREA = 60;
 const MAX_BBOX_SPAN = 16;
 const PAGE_SIZE = 60;
+/** Shown in the rules tab before the map or boundary data is ready (the map starts in Utah). */
+const FALLBACK_STATE_CODE = 'UT';
 const MOBILE_QUERY = '(max-width: 899px)';
 
 function isAreaTooLarge(bbox: BBox): boolean {
@@ -321,17 +324,22 @@ export default function App() {
   );
   /* ----------------------------- state rules ---------------------------- */
 
+  const statesReady = useStatesReady(tab === 'rules' || selected !== null);
+
   const autoRulesState = useMemo(() => {
-    if (!bbox) return null;
+    if (!bbox || !statesReady) return null;
     const hit = findStateForPoint((bbox.s + bbox.n) / 2, (bbox.w + bbox.e) / 2);
     return hit && STATE_RULE_BY_CODE[hit.code] ? hit.code : null;
-  }, [bbox]);
+  }, [bbox, statesReady]);
 
-  const viewStateCodes = useMemo(() => (bbox ? statesInView(bbox, 4).map((state) => state.code) : []), [bbox]);
+  const viewStateCodes = useMemo(
+    () => (bbox && statesReady ? statesInView(bbox, 4).map((state) => state.code) : []),
+    [bbox, statesReady],
+  );
 
   const rulesStateCode = useMemo(() => {
     if (rulesState && STATE_RULE_BY_CODE[rulesState]) return rulesState;
-    return autoRulesState ?? viewStateCodes[0] ?? 'UT';
+    return autoRulesState ?? viewStateCodes[0] ?? FALLBACK_STATE_CODE;
   }, [rulesState, autoRulesState, viewStateCodes]);
 
   const toggleSave = useCallback(
@@ -640,11 +648,11 @@ export default function App() {
   const changeTab = useCallback(
     (next: PanelTab) => {
       setPreviewSite(null);
-      if (next === 'rules') setRulesState(null);
+      if (next === 'rules' && tab !== 'rules') setRulesState(null);
       setTab(next);
       if (isMobile) setSheetExpanded(true);
     },
-    [isMobile],
+    [isMobile, tab],
   );
 
   const openStateRules = useCallback(
