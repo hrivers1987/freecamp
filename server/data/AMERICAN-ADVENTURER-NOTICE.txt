@@ -1,0 +1,24 @@
+The file free-american-adventurer.json is a filtered subset (free camping only)
+of the camp records published by American Adventurer at https://davelalande.com.
+
+Source: American Adventurer (davelalande.com), https://davelalande.com/data
+Camp records built: 2027-01-01T00:00:00Z
+Records read: 2027-01-02
+
+License (as stated by the publisher):
+The camp records, as a collection, are licensed under the Open Database
+License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/.
+They contain information from OpenStreetMap, (c) OpenStreetMap contributors
+(https://www.openstreetmap.org/copyright), and U.S. agency, state, county and
+town sources credited on each record. Credit is required: American Adventurer
+(davelalande.com), camp records read 2027-01-01.
+
+If you publish a database made from these records, share it under the ODbL
+too; maps, charts and apps made from them need only the notice. The contents
+that are American Adventurer's own (cost-evidence wording, verdicts, coverage
+table) are also under the Database Contents License (DbCL) 1.0:
+https://opendatacommons.org/licenses/dbcl/1-0/.
+
+This subset keeps the same license. Changes made for Freecamp: filtered to
+records whose cost verdict is "free", trimmed to the fields needed to show a
+campsite, and sorted by state and name.

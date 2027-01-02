@@ -38,8 +38,11 @@ const AZ_PARKS_URL =
   'https://services2.arcgis.com/gdcQ6sUWKP8qwBmV/ArcGIS/rest/services/ParksInArizona/FeatureServer/0/query';
 const AZ_PARKS_DATASET_URL =
   'https://services2.arcgis.com/gdcQ6sUWKP8qwBmV/ArcGIS/rest/services/ParksInArizona/FeatureServer/0';
+const BLM_CAMPSITE_URL = 'https://gis.blm.gov/arcgis/rest/services/recreation/BLM_Natl_Recs_pts/MapServer';
 const FED_FREE_FILE = path.join(__dirname, 'data', 'free-fed-campgrounds.json');
 const FED_FREE_DATASET_URL = 'https://campsiteatlas.com/data/campgrounds';
+const AA_FREE_FILE = path.join(__dirname, 'data', 'free-american-adventurer.json');
+const AA_DATASET_URL = 'https://davelalande.com/data';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 const PHOTON_URL = 'https://photon.komoot.io/api/';
 const ARCGIS_GEOCODE_URL =
@@ -762,8 +765,94 @@ async function fetchBlm(bbox, fetchedAt) {
   return { rawCount: features.length, sites };
 }
 
+// BLM recreation point layers for campsites. FET_SUBTYPE names the fee state,
+// so only "No Fee" rows are kept. Layer 3 is developed campsites and layer 4
+// is primitive campsites; both use the same schema.
+async function fetchBlmCampsites(bbox, fetchedAt) {
+  const { w, s, e, n } = bbox;
+  const layers = [
+    { id: 3, primitive: false },
+    { id: 4, primitive: true },
+  ];
+  let rawCount = 0;
+  const sites = [];
+  for (const layer of layers) {
+    let features;
+    try {
+      features = await arcgisQuery(`${BLM_CAMPSITE_URL}/${layer.id}/query`, {
+        where: "FET_SUBTYPE LIKE '%No Fee%'",
+        geometry: `${w},${s},${e},${n}`,
+        geometryType: 'esriGeometryEnvelope',
+        inSR: '4326',
+        spatialRel: 'esriSpatialRelIntersects',
+        outFields: 'OBJECTID,FET_NAME,FET_SUBTYPE,ADMIN_ST,DESCRIPTION,WEB_LINK,LAT,LONG',
+        returnGeometry: 'true',
+        outSR: '4326',
+        resultRecordCount: '2000',
+        f: 'json',
+      });
+    } catch (error) {
+      console.warn(`[freecamp] BLM campsite layer ${layer.id} failed:`, error?.message || error);
+      continue;
+    }
+    rawCount += features.length;
+    for (const feature of features) {
+      const props = feature?.attributes || {};
+      const geom = feature?.geometry || {};
+      const lat = round(Number(geom.y ?? props.LAT));
+      const lng = round(Number(geom.x ?? props.LONG));
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      if (lng < w - 0.05 || lng > e + 0.05 || lat < s - 0.05 || lat > n + 0.05) continue;
+
+      const rawName = cleanHtml(props.FET_NAME, { maxLength: 180 });
+      if (!rawName) continue;
+      const subtype = cleanSpaces(props.FET_SUBTYPE);
+      const description = cleanHtml(props.DESCRIPTION, { maxLength: 2200 });
+      const campType = /\bdispersed\b|\b14[- ]day\b/i.test(rawName)
+        ? 'dispersed'
+        : layer.primitive
+          ? 'primitive'
+          : 'campground';
+      const recordId = cleanSpaces(props.OBJECTID || `${lat.toFixed(5)},${lng.toFixed(5)}`);
+      const sourceUrl = `${BLM_CAMPSITE_URL}/${layer.id}`;
+      sites.push({
+        id: `blm-site-${layer.id}-${recordId}`,
+        name: rawName,
+        lat,
+        lng,
+        landType: 'blm',
+        landLabel: LAND_LABELS.blm,
+        agency: 'Bureau of Land Management (BLM)',
+        campType,
+        campLabel: CAMP_LABELS[campType],
+        feeStatus: 'free',
+        feeText: 'No fee (per BLM campsite inventory)',
+        description,
+        accessNotes: [],
+        amenities: subtype ? [`BLM site type: ${subtype}`] : [],
+        restrictions: [],
+        officialUrl: cleanUrl(props.WEB_LINK),
+        websiteUrl: '',
+        sources: [
+          {
+            id: 'blm',
+            name: 'Bureau of Land Management',
+            recordId: `site-${layer.id}-${recordId}`,
+            url: sourceUrl,
+            datasetUrl: BLM_DATASET_URL,
+          },
+        ],
+        fetchedAt,
+        _normName: normalizeName(rawName),
+        _exactName: true,
+      });
+    }
+  }
+  return { rawCount, sites };
+}
+
 /* ------------------------------------------------------------------ */
-/* USDA Forest Service dispersed camping areas                         */
+/* USDA Forest Service camping opportunities                           */
 /* ------------------------------------------------------------------ */
 
 const USFS_DISPERSED_FIELDS = [
@@ -778,12 +867,16 @@ const USFS_DISPERSED_FIELDS = [
   'recareaid',
   'latitude',
   'longitude',
+  'markeractivity',
 ].join(',');
+
+const USFS_CAMP_ACTIVITIES =
+  "'Dispersed Camping','Campground Camping','Group Camping','Horse Camping','OHV Camping','RV Camping'";
 
 async function fetchUsfsDispersed(bbox, fetchedAt) {
   const { w, s, e, n } = bbox;
   const features = await arcgisQuery(USFS_DISPERSED_URL, {
-    where: "markeractivity='Dispersed Camping'",
+    where: `markeractivity IN (${USFS_CAMP_ACTIVITIES})`,
     geometry: `${w},${s},${e},${n}`,
     geometryType: 'esriGeometryEnvelope',
     inSR: '4326',
@@ -804,6 +897,8 @@ async function fetchUsfsDispersed(bbox, fetchedAt) {
 
     const rawName = cleanHtml(props.recareaname, { maxLength: 180 });
     if (!rawName) continue;
+    const activity = cleanSpaces(props.markeractivity || 'Dispersed Camping');
+    const isDispersed = activity === 'Dispersed Camping';
     const hours = cleanOptional(props.operational_hours);
     const description = cleanHtml(props.recareadescription, { maxLength: 2200 });
     const combinedText = `${rawName} ${hours} ${description}`;
@@ -815,7 +910,11 @@ async function fetchUsfsDispersed(bbox, fetchedAt) {
     const freeText = /(no\s+fees?\b|no\s+cost\b|\bfree\b)/i.test(feeRaw) && !hasDollar;
     const looksPaid = hasDollar || (/\b(fee|fees|rate|rates|permit)\b/i.test(feeRaw) && !freeText) || /\bper night\b/i.test(feeRaw);
     if (looksPaid) continue;
+    // Dispersed camping areas without fee text stay usable, as before. Paid
+    // campground activities need a record that says free or no fee.
+    if (!isDispersed && !freeText) continue;
 
+    const campType = isDispersed ? 'dispersed' : /campground/i.test(rawName) ? 'campground' : 'primitive';
     const accessNotes = [];
     if (hours) accessNotes.push(`Hours: ${hours}`);
     const forest = cleanHtml(props.forestname, { maxLength: 120 });
@@ -826,17 +925,17 @@ async function fetchUsfsDispersed(bbox, fetchedAt) {
 
     const recordId = cleanSpaces(props.recareaid || `${lat.toFixed(5)},${lng.toFixed(5)}`);
     sites.push({
-      id: `usfs-dispersed-${recordId}`,
+      id: isDispersed ? `usfs-dispersed-${recordId}` : `usfs-camp-${recordId}`,
       name: rawName,
       lat,
       lng,
       landType: 'national_forest',
       landLabel: LAND_LABELS.national_forest,
       agency: 'USDA Forest Service (USFS)',
-      campType: 'dispersed',
-      campLabel: CAMP_LABELS.dispersed,
+      campType,
+      campLabel: CAMP_LABELS[campType],
       feeStatus: freeText ? 'free' : 'not_listed',
-      feeText: feeDisplayText(feeRaw, freeText, 'Fee not listed (USFS dispersed camping area)'),
+      feeText: feeDisplayText(feeRaw, freeText, 'Fee not listed (USFS camping area)'),
       description,
       accessNotes: uniq(accessNotes),
       amenities: [],
@@ -847,7 +946,7 @@ async function fetchUsfsDispersed(bbox, fetchedAt) {
         {
           id: 'usfs',
           name: 'USDA Forest Service',
-          recordId: `dispersed-${recordId}`,
+          recordId: isDispersed ? `dispersed-${recordId}` : `camp-${recordId}`,
           url: USFS_DISPERSED_DATASET_URL,
           datasetUrl: USFS_DISPERSED_DATASET_URL,
         },
@@ -1087,6 +1186,140 @@ async function fetchFedFree(bbox, fetchedAt) {
           recordId,
           url: FED_FREE_DATASET_URL,
           datasetUrl: FED_FREE_DATASET_URL,
+        },
+      ],
+      fetchedAt,
+      _normName: normalizeName(rawName),
+      _exactName: true,
+    });
+  }
+  return { rawCount: rows.length, sites };
+}
+
+/* ------------------------------------------------------------------ */
+/* American Adventurer free campsites (bundled subset, ODbL)          */
+/* ------------------------------------------------------------------ */
+
+const AA_MANAGER_NAMES = {
+  'NY DEC': 'New York State Department of Environmental Conservation',
+  NGPC: 'Nebraska Game and Parks Commission',
+  MDC: 'Missouri Department of Conservation',
+  'Maine BPL': 'Maine Bureau of Parks and Lands',
+  KDWP: 'Kansas Department of Wildlife and Parks',
+  KDFWR: 'Kentucky Department of Fish and Wildlife Resources',
+  SCDNR: 'South Carolina Department of Natural Resources',
+  ADCNR: 'Alabama Department of Conservation and Natural Resources',
+  WDNR: 'Wisconsin Department of Natural Resources',
+  'MD DNR': 'Maryland Department of Natural Resources',
+  'ND Game and Fish': 'North Dakota Game and Fish Department',
+  'ND Game & Fish': 'North Dakota Game and Fish Department',
+  'Wyoming Game & Fish Commission': 'Wyoming Game and Fish Commission',
+  'St. Johns River WMD': 'St. Johns River Water Management District',
+  'Southwest Florida WMD': 'Southwest Florida Water Management District',
+  'Utah Trust Lands Administration': 'Utah School and Institutional Trust Lands Administration',
+  ODFW: 'Oregon Department of Fish and Wildlife',
+  TWRA: 'Tennessee Wildlife Resources Agency',
+  'Washington DNR': 'Washington Department of Natural Resources',
+};
+
+let aaFreeRows = null;
+function loadAaFreeRows() {
+  if (aaFreeRows) return aaFreeRows;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(AA_FREE_FILE, 'utf8'));
+    aaFreeRows = Array.isArray(parsed?.camps) ? parsed.camps : [];
+  } catch (error) {
+    console.warn('[freecamp] Could not read bundled American Adventurer data:', error?.message || error);
+    aaFreeRows = [];
+  }
+  return aaFreeRows;
+}
+
+function aaManagerInfo(raw) {
+  const manager = cleanSpaces(raw);
+  const text = manager.toLowerCase();
+  if (!manager) {
+    return { landType: 'unknown', landLabel: LAND_LABELS.unknown, agency: 'Not listed in source' };
+  }
+  if (/^usfs\b|forest service/.test(text)) {
+    return { landType: 'national_forest', landLabel: LAND_LABELS.national_forest, agency: 'USDA Forest Service (USFS)' };
+  }
+  if (/^blm\b|bureau of land management/.test(text)) {
+    return { landType: 'blm', landLabel: LAND_LABELS.blm, agency: 'Bureau of Land Management (BLM)' };
+  }
+  if (/national park service|^nps\b/.test(text)) {
+    return { landType: 'other_public', landLabel: LAND_LABELS.other_public, agency: 'National Park Service (NPS)' };
+  }
+  if (/reclamation/.test(text)) {
+    return { landType: 'other_public', landLabel: LAND_LABELS.other_public, agency: 'Bureau of Reclamation' };
+  }
+  if (/usace|army corps/.test(text)) {
+    return { landType: 'other_public', landLabel: LAND_LABELS.other_public, agency: 'US Army Corps of Engineers (USACE)' };
+  }
+  if (/usfws|fish and wildlife service/.test(text)) {
+    return { landType: 'other_public', landLabel: LAND_LABELS.other_public, agency: 'US Fish and Wildlife Service (USFWS)' };
+  }
+  if (text === 'federal') {
+    return { landType: 'other_public', landLabel: LAND_LABELS.other_public, agency: 'U.S. federal agency' };
+  }
+  if (/municipal|^city of|^village of|^county\b|county conservation|power district|\bpud\b/.test(text)) {
+    return { landType: 'other_public', landLabel: 'Local public land', agency: manager };
+  }
+  return {
+    landType: 'other_public',
+    landLabel: 'State public land',
+    agency: AA_MANAGER_NAMES[manager] || manager,
+  };
+}
+
+async function fetchAaFree(bbox, fetchedAt) {
+  const rows = loadAaFreeRows();
+  const { w, s, e, n } = bbox;
+  const sites = [];
+  for (const row of rows) {
+    const lat = round(Number(row.la));
+    const lng = round(Number(row.lo));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lng < w - 0.05 || lng > e + 0.05 || lat < s - 0.05 || lat > n + 0.05) continue;
+    const rawName = cleanHtml(row.n, { maxLength: 180 });
+    if (!rawName) continue;
+
+    const manager = aaManagerInfo(row.m);
+    const campType =
+      row.d || /\bdispersed\b|\b14[- ]day\b/i.test(rawName)
+        ? 'dispersed'
+        : /\bcampground\b/i.test(rawName)
+          ? 'campground'
+          : 'primitive';
+    const pageUrl = String(row.u || '');
+    const slug = pageUrl.split('/').pop()?.replace(/\.html$/, '') || `${lat.toFixed(5)},${lng.toFixed(5)}`;
+    const accessNotes = [];
+    if (row.e) accessNotes.push(`No-fee record: ${cleanHtml(row.e, { maxLength: 220 })}`);
+    sites.push({
+      id: `aa-${slug}`,
+      name: rawName,
+      lat,
+      lng,
+      landType: manager.landType,
+      landLabel: manager.landLabel,
+      agency: manager.agency,
+      campType,
+      campLabel: CAMP_LABELS[campType],
+      feeStatus: 'free',
+      feeText: 'No fee (per American Adventurer)',
+      description: '',
+      accessNotes: uniq(accessNotes),
+      amenities: [],
+      restrictions: [],
+      officialUrl: '',
+      websiteUrl: '',
+      sources: [
+        {
+          id: 'aa',
+          name: 'American Adventurer (davelalande.com)',
+          recordId: slug,
+          url: pageUrl || AA_DATASET_URL,
+          datasetUrl: AA_DATASET_URL,
         },
       ],
       fetchedAt,
@@ -1370,6 +1603,7 @@ async function buildSitesResponse(bbox) {
   const blmKey = `blm:${keyBase}`;
   const azKey = `az:${keyBase}`;
   const fedKey = `fed:${keyBase}`;
+  const aaKey = `aa:${keyBase}`;
 
   const cachedOsm = getCachedArea(osmKey, bbox);
   const cachedUsfs = getCachedArea(usfsKey, bbox);
@@ -1377,8 +1611,9 @@ async function buildSitesResponse(bbox) {
   const cachedBlm = getCachedArea(blmKey, bbox);
   const cachedAz = getCachedArea(azKey, bbox);
   const cachedFed = getCachedArea(fedKey, bbox);
+  const cachedAa = getCachedArea(aaKey, bbox);
 
-  const [osmResult, usfsResult, usfsDisResult, blmResult, azResult, fedResult] = await Promise.all([
+  const [osmResult, usfsResult, usfsDisResult, blmResult, azResult, fedResult, aaResult] = await Promise.all([
     cachedOsm
       ? Promise.resolve({ ok: true, ...cachedOsm })
       : settleSource('OpenStreetMap', async () => {
@@ -1403,7 +1638,14 @@ async function buildSitesResponse(bbox) {
     cachedBlm
       ? Promise.resolve({ ok: true, ...cachedBlm })
       : settleSource('BLM', async () => {
-          const result = await fetchBlm(bbox, fetchedAt);
+          const [facilities, campsites] = await Promise.all([
+            fetchBlm(bbox, fetchedAt),
+            fetchBlmCampsites(bbox, fetchedAt),
+          ]);
+          const result = {
+            rawCount: facilities.rawCount + campsites.rawCount,
+            sites: [...facilities.sites, ...campsites.sites],
+          };
           setCached(blmKey, result, 15 * 60 * 1000, bbox);
           return result;
         }),
@@ -1421,11 +1663,18 @@ async function buildSitesResponse(bbox) {
           setCached(fedKey, result, 15 * 60 * 1000, bbox);
           return result;
         }),
+    cachedAa
+      ? Promise.resolve({ ok: true, ...cachedAa })
+      : settleSource('American Adventurer free campsites', async () => {
+          const result = await fetchAaFree(bbox, fetchedAt);
+          setCached(aaKey, result, 15 * 60 * 1000, bbox);
+          return result;
+        }),
   ]);
 
   const usfsOk = usfsResult.ok || usfsDisResult.ok;
   const usfsSites = [...(usfsResult.sites || []), ...(usfsDisResult.sites || [])];
-  if (!osmResult.ok && !usfsOk && !blmResult.ok && !azResult.ok && !fedResult.ok) {
+  if (!osmResult.ok && !usfsOk && !blmResult.ok && !azResult.ok && !fedResult.ok && !aaResult.ok) {
     const error = new Error('All campsite data sources are unavailable right now. Try again in a moment.');
     error.statusCode = 503;
     throw error;
@@ -1442,7 +1691,7 @@ async function buildSitesResponse(bbox) {
   const azSites = azResult.sites.filter(
     (site) => !(site._normName && site._normName.length >= 4 && federalNames.has(site._normName)),
   );
-  const otherSites = [...azSites, ...fedResult.sites].map((site) => ({ ...site, fetchedAt }));
+  const otherSites = [...azSites, ...aaResult.sites, ...fedResult.sites].map((site) => ({ ...site, fetchedAt }));
   // Freecamp only shows free campsites. Anything with a fee or without a free
   // listing is removed here, before the app or the user sees it.
   const merged = mergeSites(osmSites, agencySites, otherSites)
@@ -1493,6 +1742,14 @@ async function buildSitesResponse(bbox) {
       rawCount: fedResult.rawCount,
       keptCount: fedResult.sites.length,
       error: fedResult.ok ? undefined : fedResult.error,
+    },
+    {
+      id: 'aa',
+      name: 'American Adventurer (ODbL)',
+      ok: aaResult.ok,
+      rawCount: aaResult.rawCount,
+      keptCount: aaResult.sites.length,
+      error: aaResult.ok ? undefined : aaResult.error,
     },
   ];
 
