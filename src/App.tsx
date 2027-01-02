@@ -636,6 +636,7 @@ export default function App() {
   const openFromMap = useCallback((site: Site) => {
     setSelected(null);
     setPreviewSite(site);
+    mapRef.current?.flyToSite(site);
   }, []);
 
   const openDetailsFromPreview = useCallback((site: Site) => {
