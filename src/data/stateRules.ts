@@ -112,7 +112,7 @@ export const STATE_RULES: StateRule[] = [
       'Most state park camping requires a paid reservation. Parks with backcountry or wilderness camping, such as Henry W. Coe, require a separate camping or backpacking permit. Group camps have their own reservation rules.',
     stayLimit: '30 nights per calendar year',
     stayLimitDetail:
-      'Most state parks allow up to 30 nights per calendar year per person, with park-specific consecutive-night caps (often 14–15) and a 48-hour vacate rule under 14 CCR 4455. Group sites are limited to 7 nights.',
+      'Most state parks allow campers to stay in the same park up to 30 nights per calendar year, with park-specific consecutive-night caps and a 48-hour vacate rule under 14 CCR 4455. Group sites are limited to 7 nights.',
     sourceName: 'California State Parks',
     sourceUrl: 'https://www.parks.ca.gov/?page_id=1029',
     moreSources: [
@@ -504,7 +504,7 @@ export const STATE_RULES: StateRule[] = [
       'The Department of Natural Resources and Conservation allows dispersed camping on state trust land within 200 feet of a customary access point or navigable water for tents, or 50 feet for vehicles and trailers. A Conservation License is required, and camping is limited to 2 days on leased land. State parks allow camping only in designated sites with fees.',
     permits: 'Conservation License required for trust land',
     permitsDetail:
-      'People 12 and older need a Conservation License to recreate on state trust land. Group camping needs a Special Recreational Use License. State park campsites require payment or a reservation.',
+      'A Conservation License is required to recreate on state trust land. Group camping needs a Special Recreational Use License. State park campsites require payment or a reservation.',
     stayLimit: '16 days per 30 (unleased); 2 days leased',
     stayLimitDetail:
       'State trust land allows 2 consecutive days on leased or licensed land and 16 days per 30-day period on unleased land and in designated campgrounds. Fish, Wildlife and Parks state parks allow 7 nights per 30 in peak season and 14 nights off-season. Wildlife management areas have separate rules.',
@@ -605,7 +605,7 @@ export const STATE_RULES: StateRule[] = [
       'State parks issue a camping permit upon entry after fees are paid. On state trust land, camping requires a valid hunting license and is limited to State Land Office designated campsites. Wildlife management areas require a license or valid access authorization.',
     stayLimit: '14 consecutive days',
     stayLimitDetail:
-      'State parks allow up to 14 consecutive days through April 30, 2027 (raised from 7 by an emergency rule effective August 1, 2026). Under 19.5.2.12 NMAC, the standard limit is 7 days per 20 from May 1 through September 30 and 14 days per 20 from October 1 through April 30. State trust land allows up to 14 consecutive days for hunters at designated sites; wildlife management areas allow 14 consecutive days unless a longer hunt period is licensed.',
+      'State parks allow up to 14 consecutive days through April 30, 2027; State Parks raised the limit from 7 to 14 in 2026. Under 19.5.2.12 NMAC, the standard limit is 7 days per 20 from May 1 through September 30 and 14 days per 20 from October 1 through April 30. State trust land allows up to 14 consecutive days for hunters at designated sites; wildlife management areas allow 14 consecutive days unless a longer hunt period is licensed.',
     sourceName: 'New Mexico State Parks',
     sourceUrl: 'https://www.emnrd.nm.gov/spd/activities/camping/',
     moreSources: [
@@ -661,7 +661,7 @@ export const STATE_RULES: StateRule[] = [
       'Wildlife management area primitive camping needs no permit; only group activities of 25 or more need a permit. State forest backcountry camping is free, while developed forest campgrounds cost $20 per night and require registration. State parks require a vehicle entrance permit and campsite fee or reservation.',
     stayLimit: '10 consecutive days (WMAs)',
     stayLimitDetail:
-      'Wildlife management areas allow 10 consecutive days; some areas are closed to camping or closed on certain days. State parks allow 14 nights in any 30-day period and require a vehicle entrance permit. State forests have their own stay rules.',
+      'Wildlife management areas allow 10 consecutive days; some areas are closed to camping or closed on certain days. State parks allow 14 nights in any 30-day period and require a vehicle entrance permit. State forests allow 14 days and prohibit leaving a camp unattended for more than 24 hours.',
     sourceName: 'North Dakota Game and Fish Department',
     sourceUrl: 'https://gf.nd.gov/wma',
     moreSources: [
@@ -701,7 +701,7 @@ export const STATE_RULES: StateRule[] = [
       'Wildlife management area camping generally needs no daily permit. A Land Access Permit is required for Honobia Creek, Three Rivers, Herron Family, and OLAP properties. State parks require camping fees and a Use Permit for primitive camping or longer stays.',
     stayLimit: '16 consecutive days',
     stayLimitDetail:
-      'Wildlife management areas allow a maximum of 16 consecutive days and 21 days total in any 30-day period; some areas allow 3 or 14 days. State parks allow a maximum of 14 consecutive days within any 21-day period under an emergency rule effective November 6, 2026; a permit is required for longer stays.',
+      'Wildlife management areas allow a maximum of 16 consecutive days and 21 days total in any 30-day period; some areas allow 3 or 14 days. State parks allow a maximum of 14 consecutive days at the same campsite or campground under an emergency rule effective November 6, 2026; a longer stay in the same park unit needs a permit.',
     sourceName: 'Oklahoma Department of Wildlife Conservation',
     sourceUrl: 'https://www.wildlifedepartment.com/hunting/regs/department-managed-area-rules',
     moreSources: [
@@ -745,9 +745,9 @@ export const STATE_RULES: StateRule[] = [
     sourceUrl:
       'https://www.pa.gov/agencies/dcnr/recreation/what-to-do/stay-overnight/backpacking-and-primitive-camping',
     moreSources: [
-      { name: 'DCNR Bureau of Forestry camping brochure', url: 'https://elibrary.dcnr.pa.gov/PDFProvider.ashx?PromptToSave=False&Size=4934829&ViewerMode=2&action=PDFStream&chksum=&docID=1742759&docName=Bureau+of+Forestry+Camping+Brochure+(2016)&nativeExt=pdf&overlay=0&revision=5' },
+      { name: 'DCNR: motorized roadside camping', url: 'https://www.pa.gov/agencies/dcnr/recreation/what-to-do/stay-overnight/motorized-roadside-camping' },
     ],
-    note: 'The 7-night and 48-hour rule is in the DCNR Bureau of Forestry camping brochure. Camp at least 200 feet from roads, 25 feet from trails, and 100 feet from water, and not in designated Natural Areas. Allegheny National Forest is federal and separate.',
+    note: 'The 7-night and 48-hour rule is on the DCNR motorized roadside camping page and in the DCNR Bureau of Forestry camping brochure. Camp at least 200 feet from roads, 25 feet from trails, and 100 feet from water, and not in designated Natural Areas. Allegheny National Forest is federal and separate.',
   },
   {
     code: 'RI',
@@ -911,7 +911,7 @@ export const STATE_RULES: StateRule[] = [
       'Department of Natural Resources campsites cost no extra beyond a valid Discover Pass; only Elbe Hills ORV has reservable sites. State parks charge camping fees and take reservations or first-come campers.',
     stayLimit: '10 days per 30-day period',
     stayLimitDetail:
-      'State parks limit stays to 10 nights in one park per 30 days and 90 nights per calendar year. Department of Natural Resources campsites allow 10 days per 30 unless posted. Green Mountain and Tahuya allow 5 consecutive days and 15 days per calendar year; Tahuya campgrounds are posted 7 days per 30.',
+      'State parks limit stays to 10 nights in one park per 30 days and 90 nights per calendar year. Department of Natural Resources campsites allow 10 days per 30 unless posted. Green Mountain and Tahuya allow 5 consecutive days and 15 days per calendar year.',
     sourceName: 'Washington Department of Natural Resources',
     sourceUrl: 'https://dnr.wa.gov/recreation/where-go-what-do',
     moreSources: [
@@ -925,20 +925,20 @@ export const STATE_RULES: StateRule[] = [
     name: 'West Virginia',
     freeCamping: 'Limited on state land',
     freeCampingDetail:
-      'Camping on Division of Natural Resources wildlife management areas is allowed only in designated areas, with campsite fees paid before occupancy. Division state forests and state parks also limit camping to designated campgrounds, generally with permit and fee requirements.',
+      'Camping on Division of Natural Resources wildlife management areas is allowed only in designated areas, with campsite fees paid before occupancy. State park and state forest campgrounds allow camping only at designated, numbered campsites.',
     permits: 'Camping permit required',
     permitsDetail:
-      'Wildlife management area and state forest campgrounds require a camping permit and fee, with rules posted at each area. State parks require campsite reservations.',
-    stayLimit: '14 nights',
+      'Wildlife management areas with camping areas require a permit and fee, with rules posted at each area. State park and state forest campgrounds require registration and a camping permit or fee; state parks take campsite reservations.',
+    stayLimit: '14 consecutive nights',
     stayLimitDetail:
-      'Camping area occupancy is limited to 14 consecutive nights on Division wildlife management area campgrounds unless the area wildlife manager approves a longer stay.',
+      'State park and state forest campground campsites are limited to 14 consecutive nights. After Labor Day through May 1, the area superintendent may allow a longer stay when campsites are vacant.',
     sourceName: 'West Virginia Division of Natural Resources',
     sourceUrl: 'https://wvdnr.gov/lands-waters/wildlife-management-areas/rules-and-regulations',
     moreSources: [
-      { name: '58 CSR 70-2.3 (wildlife management area camping)', url: 'https://apps.sos.wv.gov/adlaw/csr/readfile.aspx?DocId=16728&Format=PDF' },
+      { name: '58 CSR 32 (state park and state forest campgrounds)', url: 'https://apps.sos.wv.gov/adlaw/csr/readfile.aspx?DocId=58050&Format=PDF' },
       { name: 'West Virginia State Parks: camping', url: 'https://wvstateparks.com/stay/camping/' },
     ],
-    note: 'There is no dispersed camping on wildlife management area or state forest land. Monongahela National Forest is federal and has separate rules.',
+    note: 'Wildlife management area camping rules are 58 CSR 70; state park and state forest campground rules are 58 CSR 32. Camp only in designated areas. Monongahela National Forest is federal and has separate rules.',
   },
   {
     code: 'WI',
