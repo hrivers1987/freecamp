@@ -257,7 +257,7 @@ export function DetailsPanel({ site, saved, inert = false, onClose, onToggleSave
             </div>
             <dl className="facts">
               <div className="fact">
-                <dt>Free camping</dt>
+                <dt>Camping on state land</dt>
                 <dd>{stateInfo.rule.freeCamping}</dd>
               </div>
               <div className="fact">

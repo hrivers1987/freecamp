@@ -82,7 +82,7 @@ export function StateRulesPanel({ selectedCode, autoCode, viewCodes, onSelectSta
           <div className={`state-rule state-rule--${rule.tone}`}>
             <dt>
               <span className="state-rule__dot" aria-hidden="true" />
-              Free camping
+              Camping on state land
             </dt>
             <dd>
               <strong>{rule.freeCamping}</strong>
