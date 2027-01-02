@@ -59,7 +59,6 @@ export const SOURCE_SHORT: Record<string, string> = {
   blm: 'BLM',
   fed: 'Recreation.gov',
   az: 'Arizona Parks',
-  aa: 'American Adventurer',
 };
 
 // Freecamp only shows campsites listed as free. User-added pins always stay.
@@ -151,7 +150,6 @@ export function sourceLabel(source: SiteSource): string {
   if (source.id === 'usfs') return `USDA Forest Service site ${source.recordId}`;
   if (source.id === 'blm') return `BLM facility ${source.recordId}`;
   if (source.id === 'az') return `Arizona Parks & Trails site ${source.recordId}`;
-  if (source.id === 'aa') return `American Adventurer camp ${source.recordId}`;
   return `Recreation.gov facility ${source.recordId}`;
 }
 

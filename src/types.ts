@@ -1,6 +1,6 @@
 export type LandType = 'blm' | 'national_forest' | 'other_public' | 'unknown';
 export type CampType = 'dispersed' | 'primitive' | 'campground' | 'other';
-export type SourceId = 'osm' | 'usfs' | 'blm' | 'fed' | 'az' | 'aa';
+export type SourceId = 'osm' | 'usfs' | 'blm' | 'fed' | 'az';
 export type LandFilter = 'all' | LandType;
 export type CampFilter = 'all' | CampType;
 export type PanelTab = 'explore' | 'saved' | 'pins' | 'rules';

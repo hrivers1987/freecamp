@@ -688,7 +688,7 @@ export function ResultsPanel({
                   <strong>Free sites only.</strong> Freecamp hides any campsite with a fee or without a free listing.
                   Data can still be out of date, so check land rules and fire bans before you camp. Campsites come from
                   OpenStreetMap, USDA Forest Service, BLM (including no-fee campsite points), Arizona State Parks &
-                  Trails, Recreation.gov federal campground data, and American Adventurer (davelalande.com, ODbL).
+                  Trails, and Recreation.gov federal campground data.
                 </p>
               )}
             </footer>
